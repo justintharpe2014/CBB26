@@ -1,6 +1,25 @@
 
 function expected(t){let r=[...t.roster].sort((a,b)=>b.ovr-a.ovr).slice(0,44);let avg=r.reduce((v,p)=>v+p.ovr,0)/Math.max(1,r.length);let hc=c(t.coach);return avg*.78+t.prestige*2.2+(hc?.skill||65)*.09+(c(t.oc)?.skill||65)*.04+(c(t.dc)?.skill||65)*.04+(hc?.skills?.Tactician||0)*1.3}
-function simGame(g){if(g.played)throw Error('Duplicate game simulation');let a=S.teams[g.a],b=S.teams[g.b],diff=expected(a)-expected(b)+rnd(-19,19)+2.5;let aWin=diff>=0;let winner=aWin?a:b,loser=aWin?b:a;let ws=Math.max(10,Math.min(63,Math.round(31+Math.abs(diff)*.52+rnd(-11,11)))),ls=Math.max(0,Math.min(ws-1,Math.round(ws-7-Math.abs(diff)*.42+rnd(-8,8))));g.played=true;g.sa=aWin?ws:ls;g.sb=aWin?ls:ws;g.winner=winner.id;
+function unitStrength(t,role){
+ const positions=role==='OC'?['QB','HB','WR','TE','OT','OG','C']:['DE','DT','OLB','MLB','CB','FS','SS'];
+ const players=t.roster.filter(p=>positions.includes(p.pos)).sort((a,b)=>b.ovr-a.ovr).slice(0,22);
+ const avg=players.reduce((n,p)=>n+p.ovr,0)/Math.max(1,players.length);
+ const staff=c(t[role.toLowerCase()]);
+ return avg*.85+(staff?.skill||60)*.15;
+}
+function simGame(g){
+ if(g.played)throw Error('Duplicate game simulation');
+ let a=S.teams[g.a],b=S.teams[g.b];
+ const score=(off,def,home)=>Math.max(0,Math.min(70,Math.round(27+(unitStrength(off,'OC')-unitStrength(def,'DC'))*.95+(expected(off)-expected(def))*.12+home+rnd(-17,17))));
+ g.sa=score(a,b,2);g.sb=score(b,a,0);
+ if(g.sa===g.sb){if(Math.random()<.5)g.sa+=3;else g.sb+=3;}
+ let aWin=g.sa>g.sb,winner=aWin?a:b,loser=aWin?b:a,ws=Math.max(g.sa,g.sb),ls=Math.min(g.sa,g.sb);
+ g.played=true;g.winner=winner.id;
+ for(const [t,pf,pa] of [[a,g.sa,g.sb],[b,g.sb,g.sa]]){
+  if(t.unitStats?.year!==S.year)t.unitStats={year:S.year,games:0,pf:0,pa:0};
+  t.unitStats.games++;t.unitStats.pf+=pf;t.unitStats.pa+=pa;
+ }
+
  winner.wins++;loser.losses++;if(g.conference){winner.cwins++;loser.closses++}let hc=c(winner.coach),lc=c(loser.coach);if(hc){hc.career.wins++;if(g.conference)hc.career.conferenceWins++}if(lc)lc.career.losses++;
  for(let t of [a,b]){let p=one(t.roster);if(p){p.stats.games++;p.stats.yards+=rnd(30,190);p.stats.td+=rnd(0,2)}}
  if(winner.id===team().id||loser.id===team().id){addNews(`${winner.name} beat ${loser.name} ${ws}-${ls} (${g.phase||'regular'})`);if(winner.id===team().id&&g.rivalry&&g.phase==='regular')spotlight('win','RIVALRY VICTORY',g.rivalry,`${winner.name} ${ws} — ${ls} ${loser.name}`);if(winner.id===team().id&&g.phase&&g.phase!=='regular')spotlight('win',g.phase==='CFP National Championship'?'NATIONAL CHAMPIONS':g.phase==='conference'?'CONFERENCE CHAMPIONS':g.phase==='Bowl'?'BOWL CHAMPIONS':'PLAYOFF VICTORY',winner.name,`${winner.name} ${ws} — ${ls} ${loser.name}`);user().xp+=winner.id===team().id?75:25}
