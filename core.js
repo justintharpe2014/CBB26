@@ -33,7 +33,37 @@ function target(id){let r=S.recruits.find(x=>x.id===id);r.target=!r.target;save(
 function assign(id,role){let r=S.recruits.find(x=>x.id===id);r.assigned=role||null;save();showRecruit(id)}
 function showRecruit(id){let r=S.recruits.find(x=>x.id===id),d=document.getElementById('modal');d.innerHTML=`<div class="row"><h2>${esc(r.name)} · ${r.pos}</h2><button onclick="document.getElementById('modal').close()">Close</button></div><p class="gold">${'★'.repeat(r.stars)} · National #${r.rank} · ${r.home} · Graduating Senior</p><div class="grid"><div class="card">Scouting ${r.scout}%<br>OVR ${r.scout>=35?r.ovr:'??'} · Potential ${r.scout>=70?r.pot:'??'}<br>Development ${r.scout>=100?r.dev:'Unknown'}</div><div class="card">Your interest ${Math.round(influence(r,team()))}<br>Scholarship ${r.offer?'Offered':'Not offered'}<br>Status ${r.committed===null?'Uncommitted':S.teams[r.committed].name}</div></div><p>Projected NIL request: $${r.nil}k · Playing-time promise: ${r.promises.length?'Yes':'No'}</p><div class="row"><button onclick="target('${id}')">${r.target?'Remove target':'Add target'}</button><button onclick="offer('${id}')">${r.offer?'Withdraw offer':'Offer scholarship'}</button>${['Scout','Contact','Pitch','Visit','Promise'].map(x=>`<button onclick="recruitAction('${id}','${x}')">${x}</button>`).join('')}</div><p>Assistant assignment: <select onchange="assign('${id}',this.value)"><option value="">None</option><option ${r.assigned==='oc'?'selected':''} value="oc">OC</option><option ${r.assigned==='dc'?'selected':''} value="dc">DC</option></select></p><h3>Recruiting competition</h3>${S.teams.map(t=>({t,v:influence(r,t)})).sort((a,b)=>b.v-a.v).slice(0,5).map(x=>`<p>${esc(x.t.name)} — ${Math.round(x.v)} influence</p>`).join('')}`;d.showModal()}
 function simGame(g){let a=S.teams[g.a],b=S.teams[g.b],diff=strength(a)-strength(b)+rnd(-16,16),winner=diff>=0?a:b,loser=winner===a?b:a;let ws=rnd(20,49),ls=rnd(3,Math.min(42,ws-1));g.played=true;g.sa=winner===a?ws:ls;g.sb=winner===b?ws:ls;winner.wins++;loser.losses++;if(g.conference){winner.cwins++;loser.closses++}let hc=c(winner.coach),lc=c(loser.coach);if(hc){hc.career.wins++;if(g.conference)hc.career.conferenceWins++}if(lc)lc.career.losses++;for(let t of [a,b]){let p=one(t.roster);p.stats.games++;p.stats.yards+=rnd(25,230);p.stats.td+=rnd(0,2)}if(a.id===team().id||b.id===team().id){addNews(`${winner.name} defeated ${loser.name} ${ws}-${ls}`);user().xp+=winner.id===team().id?75:25}}
-function recruitWeek(){for(let r of S.recruits){if(r.committed!==null)continue;for(let t of S.teams){if(!recruitEligible(r,t))continue;let bonus=r.home==='AR'&&t.name==='Arkansas State'?3:0;if(Math.random()<.11)r.interest[t.id]=influence(r,t)+rnd(1,6)+bonus}if(r.assigned&&r.target){let assistant=c(team()[r.assigned]);r.interest[team().id]=influence(r,team())+Math.max(2,Math.round(assistant.recruit/16))+user().skills.Recruiter}if(r.visit)r.interest[team().id]+=8;let leaders=S.teams.filter(t=>recruitEligible(r,t)).map(t=>({id:t.id,v:influence(r,t)+(r.offer&&t.id===team().id?12:0)})).sort((a,b)=>b.v-a.v);if(leaders[0]?.v>80&&Math.random()<.14){r.committed=leaders[0].id;if(r.committed===team().id){addNews(`COMMITMENT: ${r.stars}★ ${r.pos} ${r.name} signed with ${team().name}`);if(r.stars>=4)spotlight('sign','NEW COMMITMENT',r.name,`${'★'.repeat(r.stars)} ${r.pos} · National #${r.rank} · ${r.home}`)}}}}
+function recruitWeek(){
+ const counts=new Map(S.teams.map(t=>[t.id,0]));
+ for(const r of S.recruits)if(r.committed!==null)counts.set(r.committed,(counts.get(r.committed)||0)+1);
+ const human=team(), staff=c(human.coach);
+ for(const r of S.recruits){
+  if(r.committed!==null)continue;
+  const leaders=[];
+  for(const t of S.teams){
+   if(counts.get(t.id)>=25||!recruitEligible(r,t))continue;
+   if(t.id===human.id&&!r.offer)continue;
+   let v=influence(r,t);
+   if(t.id!==human.id&&Math.random()<0.15){
+    const delta=rnd(2,7)+Math.floor((c(t.coach)?.recruit||55)/30);
+    r.interest[t.id]=v+=delta;
+   }
+   if(t.id===human.id){
+    if(r.assigned&&r.target){const assistant=c(human[r.assigned]);v+=Math.max(2,Math.round((assistant?.recruit||55)/16))+(user().skills.Recruiter||0);}
+    if(r.visit){v+=8;r.visit=false;}
+    r.interest[t.id]=v;
+    v+=12;
+   }
+   leaders.push({id:t.id,v});
+  }
+  leaders.sort((a,b)=>b.v-a.v);
+  const best=leaders[0];
+  if(best&&best.v>=65&&Math.random()<0.18){
+   r.committed=best.id;counts.set(best.id,counts.get(best.id)+1);
+   if(best.id===human.id){addNews('COMMITMENT: '+r.stars+'★ '+r.pos+' '+r.name+' signed with '+human.name);if(r.stars>=4)spotlight('sign','NEW COMMITMENT',r.name,'National #'+r.rank);}
+  }
+ }
+}
 function advance(year = S.year, week = S.week) {
   // Ignore a second click from a button rendered for the previous week.
   if (year !== S.year || week !== S.week) return;
