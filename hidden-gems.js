@@ -80,6 +80,8 @@
      Small additional upside for
      higher-star recruits.
     */
+    if (stars <= 2 && p.dev === "Elite") gain += rand(4, 9);
+    if (stars <= 2 && p.dev === "Star") gain += rand(1, 4);
     if (stars === 3) gain += rand(0, 2);
     if (stars === 4) gain += rand(1, 4);
     if (stars === 5) gain += rand(2, 5);
@@ -94,13 +96,10 @@
    Do not rewrite players who have
    already entered a college roster.
   */
-  function balanceClass() {
-    if (
-      typeof S === "undefined" ||
-      !Array.isArray(S.recruits)
-    ) return;
+  function balanceClass(state = typeof S === "undefined" ? null : S) {
+    if (!Array.isArray(state?.recruits)) return;
 
-    for (const r of S.recruits) {
+    for (const r of state.recruits) {
       if (r.sdGemBalanced) continue;
 
       const stars = Number(r.stars) || 2;
@@ -178,9 +177,9 @@
         }
 
         if (p.dev === "Elite") {
-          bonus = 1;
+          bonus = 2;
 
-          if (Math.random() < 0.25) {
+          if (Math.random() < 0.35) {
             bonus++;
           }
         }
@@ -208,7 +207,8 @@
         this, arguments
       );
 
-      balanceClass();
+      const state = arguments[0];
+      if (state?.recruits) balanceClass(state);
 
       return result;
     };
@@ -274,9 +274,12 @@
       balanceExistingClass();
     }
 
-    return originalRender.apply(
-      this, arguments
-    );
+    const result = originalRender.apply(this, arguments);
+    if (S && currentOffseason() && !S.ended && tab !== 'Office') {
+      const main = document.getElementById('main');
+      if (main) main.insertAdjacentHTML('afterbegin', seasonAdvanceCard());
+    }
+    return result;
   };
 
   console.info(

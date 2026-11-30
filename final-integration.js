@@ -46,51 +46,37 @@ expected=function(t){
 
 /* Recruiting abilities affect prospect interest. */
 
-const sdBaseInfluence=influence;
+const sdBaseInfluence = influence;
+let sdInitialInterestCache;
 
-influence=function(r,t){
-  let value=sdBaseInfluence(r,t);
+function sdInitialInterestBonus(t, pos) {
+  const key = t.id + ':' + pos;
+  if (sdInitialInterestCache?.has(key)) return sdInitialInterestCache.get(key);
+  const bonus = Math.round(sdBonus(t, 'initial', pos) * 16 + sdBonus(t, 'pipeline', pos) * 12);
+  sdInitialInterestCache?.set(key, bonus);
+  return bonus;
+}
 
-  if(!r.sdBoosted)r.sdBoosted={};
+influence = function(r, t) {
+  const value = sdBaseInfluence(r,t);
+  if (!Number.isFinite(value)) return value;
 
-  if(!r.sdBoosted[t.id]){
-    let bump=Math.round(
-      sdBonus(t,'initial',r.pos)*16+
-      sdBonus(t,'pipeline',r.pos)*12
-    );
+  r.sdBoosted ||= {};
+  if (r.sdBoosted[t.id]) return value;
 
-    r.interest[t.id]=value+bump;
-    r.sdBoosted[t.id]=true;
-
-    return value+bump;
-  }
-
-  return value;
+  const interest = value + sdInitialInterestBonus(t, r.pos);
+  r.interest[t.id] = interest;
+  r.sdBoosted[t.id] = true;
+  return interest;
 };
 
-const sdBaseRecruitAction2=recruitAction;
-
-recruitAction=function(id,action){
-  let r=S.recruits.find(x=>x.id===id);
-  if(!r)return;
-
-  let t=team();
-
-  if(action==='Scout'){
-    return sdBaseRecruitAction2(id,action);
-  }
-
-  let before=influence(r,t);
-
-  sdBaseRecruitAction2(id,action);
-
-  if(['Contact','Pitch'].includes(action)){
-    let after=influence(r,t);
-
-    r.interest[t.id]=after+Math.round(
-      Math.max(0,after-before)*
-      sdBonus(t,'influence',r.pos)
-    );
+const sdRecruitWeekWithGoals = recruitWeek;
+recruitWeek = function() {
+  sdInitialInterestCache = new Map();
+  try {
+    return sdRecruitWeekWithGoals();
+  } finally {
+    sdInitialInterestCache = undefined;
   }
 };
 
@@ -142,6 +128,7 @@ function sdAIRecruitPlan(){
       let candidates=S.recruits
         .filter(r=>
           r.committed===null&&
+          recruitEligible(r,t)&&
           sdPosition(r.pos)===need.pos
         )
         .sort((a,b)=>{

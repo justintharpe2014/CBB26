@@ -1,6 +1,41 @@
 
 function expected(t){let r=[...t.roster].sort((a,b)=>b.ovr-a.ovr).slice(0,44);let avg=r.reduce((v,p)=>v+p.ovr,0)/Math.max(1,r.length);let hc=c(t.coach);return avg*.78+t.prestige*2.2+(hc?.skill||65)*.09+(c(t.oc)?.skill||65)*.04+(c(t.dc)?.skill||65)*.04+(hc?.skills?.Tactician||0)*1.3}
-function simGame(g){if(g.played)throw Error('Duplicate game simulation');let a=S.teams[g.a],b=S.teams[g.b],diff=expected(a)-expected(b)+rnd(-19,19)+2.5;let aWin=diff>=0;let winner=aWin?a:b,loser=aWin?b:a;let ws=Math.max(10,Math.min(63,Math.round(31+Math.abs(diff)*.52+rnd(-11,11)))),ls=Math.max(0,Math.min(ws-1,Math.round(ws-7-Math.abs(diff)*.42+rnd(-8,8))));g.played=true;g.sa=aWin?ws:ls;g.sb=aWin?ls:ws;g.winner=winner.id;
+function unitStrength(t,role){
+ const positions=role==='OC'?['QB','HB','WR','TE','OT','OG','C']:['DE','DT','OLB','MLB','CB','FS','SS'];
+ const players=t.roster.filter(p=>positions.includes(p.pos)).sort((a,b)=>b.ovr-a.ovr).slice(0,22);
+ const avg=players.reduce((n,p)=>n+p.ovr,0)/Math.max(1,players.length);
+ const staff=c(t[role.toLowerCase()]);
+ return avg*.85+(staff?.skill||60)*.15;
+}
+function recordUnitStats(game) {
+  for (const [id, pf, pa] of [[game.a, game.sa, game.sb], [game.b, game.sb, game.sa]]) {
+    const t = S.teams[id];
+    if (t.unitStats?.year !== S.year) t.unitStats = { year: S.year, games: 0, pf: 0, pa: 0 };
+    t.unitStats.games++;
+    t.unitStats.pf += pf;
+    t.unitStats.pa += pa;
+  }
+}
+
+function restoreUnitStats() {
+  for (const t of S.teams) delete t.unitStats;
+  for (const game of S.games) {
+    if (game.played) recordUnitStats(game);
+  }
+  for (const game of S.postseason) {
+    if (game.played && game.year === S.year) recordUnitStats(game);
+  }
+}
+
+function simGame(g){
+ if(g.played)throw Error('Duplicate game simulation');
+ let a=S.teams[g.a],b=S.teams[g.b];
+ const score=(off,def,home)=>Math.max(0,Math.min(70,Math.round(27+(unitStrength(off,'OC')-unitStrength(def,'DC'))*.95+(expected(off)-expected(def))*.12+home+rnd(-17,17))));
+ g.sa=score(a,b,2);g.sb=score(b,a,0);
+ if(g.sa===g.sb){if(Math.random()<.5)g.sa+=3;else g.sb+=3;}
+ let aWin=g.sa>g.sb,winner=aWin?a:b,loser=aWin?b:a,ws=Math.max(g.sa,g.sb),ls=Math.min(g.sa,g.sb);
+ g.played=true;g.winner=winner.id;
+ recordUnitStats(g);
  winner.wins++;loser.losses++;if(g.conference){winner.cwins++;loser.closses++}let hc=c(winner.coach),lc=c(loser.coach);if(hc){hc.career.wins++;if(g.conference)hc.career.conferenceWins++}if(lc)lc.career.losses++;
  for(let t of [a,b]){let p=one(t.roster);if(p){p.stats.games++;p.stats.yards+=rnd(30,190);p.stats.td+=rnd(0,2)}}
  if(winner.id===team().id||loser.id===team().id){addNews(`${winner.name} beat ${loser.name} ${ws}-${ls} (${g.phase||'regular'})`);if(winner.id===team().id&&g.rivalry&&g.phase==='regular')spotlight('win','RIVALRY VICTORY',g.rivalry,`${winner.name} ${ws} — ${ls} ${loser.name}`);if(winner.id===team().id&&g.phase&&g.phase!=='regular')spotlight('win',g.phase==='CFP National Championship'?'NATIONAL CHAMPIONS':g.phase==='conference'?'CONFERENCE CHAMPIONS':g.phase==='Bowl'?'BOWL CHAMPIONS':'PLAYOFF VICTORY',winner.name,`${winner.name} ${ws} — ${ls} ${loser.name}`);user().xp+=winner.id===team().id?75:25}
@@ -141,6 +176,33 @@ function canEndSeason() {
     S.postseasonState.stage === 'rollover' && !S.seasonHistory.some(season => season.year === S.year);
 }
 
+// Persistent program reputation: identical rules for every school.
+function programReputation(t) {
+  if (!Number.isFinite(t.reputation)) t.reputation = [0,20,40,60,80,95][t.prestige] || 40;
+  return t.reputation;
+}
+function updateProgramReputations(season) {
+  const playoff = new Set(season.field);
+  const champions = new Set(season.conferenceChampions.map(x => x.team));
+  for (const t of S.teams) {
+    if (t.reputationYear === season.year) continue;
+    const old = programReputation(t);
+    const games = t.wins + t.losses;
+    const pct = games ? t.wins / games : 0.5;
+    const power = ['SEC','Big Ten','Big 12','ACC'].includes(t.conf);
+    const target = Math.max(10, Math.min(100, 12 + pct * 78 + (power ? 8 : -6)
+      + (champions.has(t.name) ? 5 : 0) + (playoff.has(t.name) ? 8 : 0)
+      + (season.champion === t.name ? 10 : 0)));
+    const delta = Math.max(-5, Math.min(5, (target-old)*0.16));
+    t.reputation = Math.round(Math.max(10,Math.min(100,old+delta))*10)/10;
+    const previous = t.prestige;
+    t.prestige = t.reputation >= 85 ? 5 : t.reputation >= 65 ? 4 : t.reputation >= 45 ? 3 : t.reputation >= 25 ? 2 : 1;
+    t.reputationYear = season.year;
+    (t.reputationHistory ||= []).push({year:season.year, rating:t.reputation, prestige:t.prestige});
+    if (t.id === team().id && previous !== t.prestige) addNews('Program prestige changed from '+previous+' to '+t.prestige+' stars.');
+  }
+}
+
 function endSeason() {
  const state = S.postseasonState;
  if (!canEndSeason()) return;
@@ -157,13 +219,33 @@ function endSeason() {
  const bowlGames = games.filter(game => game.phase === 'Bowl')
    .map(game => ({ ...result(game), score: game.sa + '-' + game.sb }));
  // Finish recruiting and sign senior class; no 2026 junior/sophomore recruiting.
- for(let r of S.recruits.filter(x=>x.committed===null)){let scores=S.teams.map(t=>({t,v:influence(r,t)+(r.offer&&t.id===team().id?12:0)})).sort((a,b)=>b.v-a.v);r.committed=scores[0].t.id}
- let classes=S.teams.map(t=>({t,rs:S.recruits.filter(r=>r.committed===t.id)})).sort((a,b)=>b.rs.reduce((v,r)=>v+r.stars*r.stars,0)-a.rs.reduce((v,r)=>v+r.stars*r.stars,0));classes.forEach((x,i)=>{let hc=c(x.t.coach);if(i<5)hc.career.top5++;if(i===0)hc.career.no1++;hc.career.fiveStars+=x.rs.filter(r=>r.stars===5).length;x.t.classHistory.push({year:S.year,rank:i+1,count:x.rs.length})});
+ const school = team();
+ const counts = recruitingClassCounts();
+ const recruitingClasses = S.teams.map(t => ({ t, rs: [], points: 0 }));
+ for (const r of S.recruits) {
+   if (r.committed === null) {
+     r.committed = recruitingLeader(r, school, counts).id;
+     if (r.committed !== null) counts[r.committed]++;
+   }
+   if (r.committed === null) continue;
+   const recruitingClass = recruitingClasses[r.committed];
+   recruitingClass.rs.push(r);
+   recruitingClass.points += r.stars * r.stars;
+ }
+ const classes = [...recruitingClasses].sort((a, b) => b.points - a.points);
+ classes.forEach(({ t, rs }, i) => {
+   const hc = c(t.coach);
+   if (i < 5) hc.career.top5++;
+   if (i === 0) hc.career.no1++;
+   hc.career.fiveStars += rs.filter(r => r.stars === 5).length;
+   t.classHistory.push({ year: S.year, rank: i + 1, count: rs.length });
+ });
  S.seasonHistory.push({year:S.year,champion:national.name,field:field.map(t=>t.name),conferenceChampions:champions.map(t=>({conference:t.conf,team:t.name})),playoffGames,bowlGames,results:S.teams.map(t=>({team:t.name,w:t.wins,l:t.losses,cw:t.cwins,cl:t.closses}))});
- for(let t of S.teams){t.history.push({year:S.year,w:t.wins,l:t.losses,cw:t.cwins,cl:t.closses});let incoming=S.recruits.filter(r=>r.committed===t.id).map(r=>({...player(r.pos,1,r.ovr),name:r.name,dev:r.dev,pot:r.pot,origin:{stars:r.stars,rank:r.rank}}));t.roster=t.roster.filter(p=>p.yr<4).map(p=>({...p,yr:p.yr+1,ovr:Math.min(p.pot,p.ovr+rnd(0,4)+(c(t.coach)?.skills.Developer||0))}));t.roster.push(...incoming);while(t.roster.length<85)t.roster.push(player(one(positions),1,55+t.prestige*5));t.roster.sort((a,b)=>b.ovr-a.ovr);t.roster=t.roster.slice(0,95);t.wins=t.losses=t.cwins=t.closses=0}
+ updateProgramReputations(S.seasonHistory.at(-1));
+ for(let t of S.teams){t.history.push({year:S.year,w:t.wins,l:t.losses,cw:t.cwins,cl:t.closses});let incoming=recruitingClasses[t.id].rs.map(r=>({...player(r.pos,1,r.ovr),name:r.name,dev:r.dev,pot:r.pot,origin:{stars:r.stars,rank:r.rank}}));t.roster=t.roster.filter(p=>p.yr<4).map(p=>({...p,yr:p.yr+1,ovr:Math.min(p.pot,p.ovr+rnd(0,4)+(c(t.coach)?.skills.Developer||0))}));t.roster.push(...incoming);while(t.roster.length<85)t.roster.push(player(one(positions),1,55+t.prestige*5));t.roster.sort((a,b)=>b.ovr-a.ovr);t.roster=t.roster.slice(0,95);t.wins=t.losses=t.cwins=t.closses=0}
  for(let x of S.coaches.filter(z=>z.role==='HC'&&!z.retired)){x.simSeasons=(x.simSeasons||0)+1;x.age=(x.age||45)+1;if(x.simSeasons>=35){x.retired=true;x.retirementReason='35-season career limit';x.retiredYear=S.year;if(x.id!==S.user){let assigned=S.teams.find(t=>t.coach===x.id);if(assigned){let successor=coach(nm(),'HC',assigned.id);successor.mentorId=x.id;successor.history.push({year:S.year,event:'Succeeded '+x.name});S.coaches.push(successor);assigned.coach=successor.id;x.teamId=null}}}}
  if(user().retired){S.ended=true;S.endingYear=S.year;addNews('Your 35-season coaching career is complete. Hall of Fame record finalized.');spotlight('career','35 SEASONS COMPLETE','Your coaching legacy is now permanent',`${user().career.wins} wins · ${user().career.titles} national titles · ${scoreCoach(user()).toLocaleString()} legacy points`);return}
- carousel();S.year++;S.week=1;delete S.postseasonState;makeRecruits(S);schedule(S);S.hours=600+user().skills.Recruiter*75;addNews(`Welcome to ${S.year}. ${S.coachCoverage} real preseason HC names seeded.`)
+ carousel();for(const t of S.teams)delete t.unitStats;S.year++;S.week=1;delete S.postseasonState;makeRecruits(S);schedule(S);S.hours=600+user().skills.Recruiter*75;addNews(`Welcome to ${S.year}. ${S.coachCoverage} real preseason HC names seeded.`)
 }
 function carousel(){S.jobs=[];let openings=[];for(let t of S.teams){let hc=c(t.coach);if(!hc||hc.id===S.user)continue;let last=t.history.at(-1);if(!last)continue;let bad=last.w<=3?0.38:last.w<=5?0.16:0.025;let retirement=hc.age>68?0.18:0;if(Math.random()<bad+retirement){hc.retired=true;hc.teamId=null;openings.push(t)}}
  for(let t of openings){if(t.prestige>=team().prestige&&team().history.at(-1)?.w>=7)S.jobs.push(t.id);let candidates=S.coaches.filter(x=>!x.retired&&x.id!==S.user&&x.role!=='HC'&&x.teamId!==t.id).sort((a,b)=>(b.skill+b.recruit*.15)-(a.skill+a.recruit*.15));let hire=candidates.shift();if(!hire){hire=coach(nm(),'HC',t.id);S.coaches.push(hire)}else{let prev=S.teams.find(z=>z.oc===hire.id||z.dc===hire.id);if(prev){let role=prev.oc===hire.id?'oc':'dc';let repl=coach(nm(),role.toUpperCase(),prev.id);S.coaches.push(repl);prev[role]=repl.id}hire.role='HC';hire.teamId=t.id;hire.retired=false}t.coach=hire.id;addNews(`${t.name} hired ${hire.name} as head coach`)}

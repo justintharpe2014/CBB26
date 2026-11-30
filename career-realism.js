@@ -31,16 +31,16 @@
 
     const average = list =>
       list.length
-        ? list.reduce((n, s) => n + num(s.wins), 0)
+        ? list.reduce((n, s) => n + num(s.merit ?? s.wins), 0)
           / list.length
         : 0;
 
     const totalWins = seasons.reduce(
-      (n, s) => n + num(s.wins), 0
+      (n, s) => n + num(s.merit ?? s.wins), 0
     );
 
     const totalLosses = seasons.reduce(
-      (n, s) => n + num(s.losses), 0
+      (n, s) => n + num(s.role !== 'HC' && s.merit != null ? 12-s.merit : s.losses), 0
     );
 
     const headSeasons = seasons.filter(
@@ -48,7 +48,7 @@
     );
 
     const headWins = headSeasons.reduce(
-      (n, s) => n + num(s.wins), 0
+      (n, s) => n + num(s.merit ?? s.wins), 0
     );
 
     const headLosses = headSeasons.reduce(
@@ -64,7 +64,7 @@
       : 0;
 
     const bestSeason = seasons.reduce(
-      (best, s) => Math.max(best, num(s.wins)),
+      (best, s) => Math.max(best, num(s.merit ?? s.wins)),
       0
     );
 
@@ -92,6 +92,8 @@
     const isHC = role === "HC";
 
     if (r.seasons === 0) return false;
+    // Experienced head coaches may rebuild their careers at smaller programs.
+    if (isHC && r.role === "HC" && r.headSeasons >= 2 && p < team().prestige && p <= 3) return true;
 
     /*
      Coordinator jobs:
@@ -204,7 +206,7 @@
         );
 
         return t && eligible(t, o.role);
-      });
+      }).slice(0, 5);
     }
 
     if (Array.isArray(S.jobs)) {
