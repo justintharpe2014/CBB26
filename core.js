@@ -180,7 +180,7 @@ function offseasonAdvanceCard(offseason) {
           <td>${before[p.id]}</td><td>${p.ovr}</td><td>${gain > 0 ? '+' : ''}${gain}</td></tr>`).join('')}
       </table>
     </details>` : ''}
-    <button onclick="if(confirm('Finish offseason and begin Week 1?'))advance(${S.year}, ${S.week}, 'offseason')">Begin regular season</button>
+    <button onclick="if(confirm('Finish management and open the transfer portal?'))advance(${S.year}, ${S.week}, 'offseason')">Begin regular season</button>
   </div>`;
 }
 
