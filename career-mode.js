@@ -711,6 +711,11 @@ carousel=function(){
   const losses=season?.l||0;
 
   const priorRole=u.role;
+  const unit=priorRole==='OC'?'pf':'pa';
+  const ranked=S.teams.filter(t=>t.unitStats?.year===S.year&&t.unitStats.games>0).sort((a,b)=>(priorRole==='OC'?-1:1)*(a.unitStats[unit]/a.unitStats.games-b.unitStats[unit]/b.unitStats.games));
+  const unitRank=priorRole==='HC'?null:ranked.findIndex(t=>t.id===currentTeam.id)+1;
+  const unitScore=unitRank>0?1-(unitRank-1)/Math.max(1,ranked.length-1):null;
+  const merit=priorRole==='HC'||unitScore===null?wins:Math.round(12*(unitScore*.8+(wins/Math.max(1,wins+losses))*.2));
   const priorSchool=currentTeam.name;
 
   const priorStaff=new Map(S.teams.map(t=>[t.id,{HC:t.coach,OC:t.oc,DC:t.dc}]));
@@ -732,7 +737,8 @@ carousel=function(){
     role:priorRole,
     scheme:u.scheme,
     wins,
-    losses
+    losses,
+    unitRank,unitScore,merit
   });
 
   const offers=[];
@@ -757,9 +763,9 @@ carousel=function(){
         chance=0.012;
       }
 
-      if(wins>=8)chance*=2;
-      if(wins>=10)chance*=1.6;
-      if(wins<=4)chance*=0.25;
+      if(merit>=8)chance*=2;
+      if(merit>=10)chance*=1.6;
+      if(merit<=4)chance*=0.25;
 
       if(t.prestige>=4 && years<3){
         chance=0;
@@ -769,7 +775,7 @@ carousel=function(){
         const role=
           t.prestige>=4 && years<5
             ?priorRole
-            :wins>=8 && Math.random()<0.55
+            :merit>=8 && Math.random()<0.55
               ?"HC"
               :priorRole;
 
@@ -784,7 +790,7 @@ carousel=function(){
   // Consider actual HC openings even when the random interview roll missed them.
   for(const t of S.teams){
     if(t.id===u.teamId||priorStaff.get(t.id)?.HC===t.coach)continue;
-    if(wins>=7|| (priorRole==="HC"&&t.prestige<currentTeam.prestige)){
+    if(merit>=7|| (priorRole==="HC"&&t.prestige<currentTeam.prestige)){
       if(!offers.some(o=>o.teamId===t.id&&o.role==="HC"))
         offers.push({teamId:t.id,role:"HC",year:S.year});
     }
