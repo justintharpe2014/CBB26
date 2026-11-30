@@ -184,7 +184,14 @@ function endSeason() {
  const bowlGames = games.filter(game => game.phase === 'Bowl')
    .map(game => ({ ...result(game), score: game.sa + '-' + game.sb }));
  // Finish recruiting and sign senior class; no 2026 junior/sophomore recruiting.
- for(let r of S.recruits.filter(x=>x.committed===null)){let scores=S.teams.filter(t=>recruitEligible(r,t)).map(t=>({t,v:influence(r,t)+(r.offer&&t.id===team().id?12:0)})).sort((a,b)=>b.v-a.v);if(scores.length)r.committed=scores[0].t.id}
+ const signedCounts=new Map(S.teams.map(t=>[t.id,0]));
+ for(const r of S.recruits)if(r.committed!==null)signedCounts.set(r.committed,(signedCounts.get(r.committed)||0)+1);
+ for(const r of S.recruits.filter(x=>x.committed===null)){
+   const scores=S.teams.filter(t=>signedCounts.get(t.id)<25&&recruitEligible(r,t)&&(t.id!==team().id||r.offer))
+     .map(t=>({t,v:influence(r,t)+(r.offer&&t.id===team().id?12:0)})).sort((a,b)=>b.v-a.v);
+   if(scores.length){r.committed=scores[0].t.id;signedCounts.set(r.committed,signedCounts.get(r.committed)+1);}
+ }
+
  let classes=S.teams.map(t=>({t,rs:S.recruits.filter(r=>r.committed===t.id)})).sort((a,b)=>b.rs.reduce((v,r)=>v+r.stars*r.stars,0)-a.rs.reduce((v,r)=>v+r.stars*r.stars,0));classes.forEach((x,i)=>{let hc=c(x.t.coach);if(i<5)hc.career.top5++;if(i===0)hc.career.no1++;hc.career.fiveStars+=x.rs.filter(r=>r.stars===5).length;x.t.classHistory.push({year:S.year,rank:i+1,count:x.rs.length})});
  S.seasonHistory.push({year:S.year,champion:national.name,field:field.map(t=>t.name),conferenceChampions:champions.map(t=>({conference:t.conf,team:t.name})),playoffGames,bowlGames,results:S.teams.map(t=>({team:t.name,w:t.wins,l:t.losses,cw:t.cwins,cl:t.closses}))});
  updateProgramReputations(S.seasonHistory.at(-1));
