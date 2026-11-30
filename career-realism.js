@@ -206,7 +206,7 @@
         );
 
         return t && eligible(t, o.role);
-      });
+      }).slice(0, 5);
     }
 
     if (Array.isArray(S.jobs)) {

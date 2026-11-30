@@ -976,79 +976,49 @@
 
     if (cfg.mode === "manual") return;
 
+    const school = team();
+    const counts = recruitingClassCounts();
+    let availableOffers = 35;
+    const byPosition = new Map();
+    for (const r of S.recruits) {
+      if (r.committed !== null) continue;
+      if (r.offer) availableOffers--;
+      if (!byPosition.has(r.pos)) byPosition.set(r.pos, []);
+      byPosition.get(r.pos).push(r);
+    }
+
     for (const t of S.teams) {
-      const isUser =
-        t.id === team().id;
+      const isUser = t.id === school.id;
+      if (counts[t.id] >= ANNUAL_SIGNING_LIMIT ||
+          (isUser && (cfg.mode === "assisted" || availableOffers <= 0))) continue;
 
-      if (
-        isUser &&
-        cfg.mode === "assisted"
-      ) continue;
-
-      const needs =
-        typeof sdNeeds === "function"
-          ? sdNeeds(t).sort(
-              (a,b) => b.need - a.need
-            )
-          : [];
-
+      const needs = sdNeeds(t).sort((a, b) => b.need - a.need);
       let count = 0;
 
       for (const need of needs) {
-        if (
-          need.need <= 0 ||
-          count >= 3
-        ) break;
+        if (need.need <= 0 || count >= 3) break;
 
-        const options = S.recruits
-          .filter(r =>
-            r.committed === null &&
-            r.pos === need.pos &&
-            (!isUser || !r.offer)
-          )
-          .sort((a,b) =>
-            influence(b,t) -
-            influence(a,t)
-          );
+        const options = (byPosition.get(need.pos) || [])
+          .filter(r => !isUser || !r.offer)
+          .map(r => ({ r, value: influence(r, t) }))
+          .filter(({ value }) => Number.isFinite(value))
+          .sort((a, b) => b.value - a.value);
 
-        for (
-          const r of options.slice(
-            0,
-            Math.min(need.need,2)
-          )
-        ) {
+        for (const { r, value } of options.slice(0,
+          Math.min(need.need, 2, 3 - count, isUser ? availableOffers : Infinity)
+        )) {
           const role = side(r.pos);
-
-          const staff = c(
-            t[
-              role === "OC"
-                ? "oc"
-                : role === "DC"
-                  ? "dc"
-                  : "coach"
-            ]
-          );
-
-          const amount = Math.max(
-            2,
-            Math.round(
-              (staff?.recruit || 55) / 15
-            )
-          );
-
-          r.interest[t.id] =
-            influence(r,t) + amount;
+          const staff = c(t[role === "OC" ? "oc" : role === "DC" ? "dc" : "coach"]);
+          r.interest[t.id] = value + Math.max(2, Math.round((staff?.recruit || 55) / 15));
 
           if (isUser) {
+            availableOffers--;
             r.offer = true;
             r.target = true;
-            r.assigned =
-              role.toLowerCase();
+            r.assigned = role === "HC" ? null : role.toLowerCase();
           }
 
           count++;
-
-          if (count >= 3) break;
         }
       }
     }

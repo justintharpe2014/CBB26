@@ -799,8 +799,7 @@ carousel=function(){
     .sort((a,b)=>
       S.teams[b.teamId].prestige-
       S.teams[a.teamId].prestige
-    )
-    .slice(0,5);
+    );
 
   return result;
 };

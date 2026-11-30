@@ -48,8 +48,10 @@ async function run() {
       state: S.postseasonState,
       results: S.postseason.filter(game => game.year === S.year),
       seasonCount: S.seasonHistory.length,
+      reputation: S.teams.map(t => [programReputation(t), t.prestige, t.reputationHistory || []]),
       titles: S.champions.filter(entry => entry.year === S.year),
       userTitles: user().career.titles,
+      units: S.teams.map(t => t.unitStats || null),
       stats: S.teams.map(t => [t.wins, t.losses, t.roster.reduce((sum, p) => sum + p.stats.games, 0)]),
       awards: S.coaches.reduce((totals, coach) => totals.map((value, index) =>
         value + coach.career[['conferenceTitles', 'bowlWins', 'playoffWins', 'titles'][index]], 0), [0, 0, 0, 0])
@@ -66,7 +68,7 @@ async function run() {
       if (force) {
         await page.evaluate(direction => {
           const original = expected;
-          expected = t => original(t) + (t.id === team().id ? direction * 150 : 0);
+          expected = t => original(t) + (t.id === team().id ? direction * 1000 : 0);
           window.restoreTestRating = () => { expected = original; };
         }, force);
       }
@@ -79,7 +81,7 @@ async function run() {
       // make qualification deterministic on a randomly generated schedule.
       await page.evaluate(() => {
         const original = expected;
-        expected = t => original(t) + (t.id === team().id ? 150 : 0);
+        expected = t => original(t) + (t.id === team().id ? 1000 : 0);
         try {
           while (S.week <= 12) advance();
         } finally {
@@ -101,6 +103,17 @@ async function run() {
       for (const [teamId, stats] of after.stats.entries()) {
         const game = games.find(game => game.a === teamId || game.b === teamId);
         const previous = before.stats[teamId];
+        const unit = before.units[teamId];
+        if (game) {
+          assert.deepEqual(after.units[teamId], {
+            year: before.year,
+            games: unit.games + 1,
+            pf: unit.pf + (game.a === teamId ? game.sa : game.sb),
+            pa: unit.pa + (game.a === teamId ? game.sb : game.sa)
+          });
+        } else {
+          assert.deepEqual(after.units[teamId], unit);
+        }
         assert.deepEqual(stats, [
           previous[0] + Number(game?.winner === teamId),
           previous[1] + Number(!!game && game.winner !== teamId),
@@ -125,18 +138,27 @@ async function run() {
     await page.locator('#modal').getByRole('button', { name: /close|cancel/i }).click();
     assert.ok(!(await page.locator('#modal').isVisible()));
 
+    const startingReputation = (await snapshot()).reputation;
+    assert.equal(await page.evaluate(() => S.recruits.length), 3500);
     await regularSeason();
     console.log('First regular season simulated.');
     let before = await snapshot();
     assert.equal(before.week, 13);
     assert.equal(before.state.stage, 'conference');
     assert.deepEqual(before.results, []);
+    assert.deepEqual(before.reputation, startingReputation);
     // A legacy Week 13 save had no postseason state.
-    await page.evaluate(() => { delete S.postseasonState; save(); });
+    const regularUnits = before.units;
+    await page.evaluate(() => {
+      delete S.postseasonState;
+      for (const t of S.teams) delete t.unitStats;
+      save();
+    });
     await reload();
     before = await snapshot();
     assert.equal(before.state.stage, 'conference');
     assert.equal(before.state.fixtures.length, 10);
+    assert.deepEqual(before.units, regularUnits);
 
     await sim('Sim Week · Conference Championships');
     let current = await snapshot();
@@ -222,12 +244,26 @@ async function run() {
     assert.equal(rollover.week, 1);
     assert.equal(rollover.seasonCount, 1);
     assert.equal(rollover.state, undefined);
+    const checkReputation = (previous, next, year, historyLength) => {
+      assert.ok(next.reputation.some(([rating], teamId) => rating !== previous.reputation[teamId][0]));
+      for (const [teamId, [rating, prestige, history]] of next.reputation.entries()) {
+        assert.ok(rating >= 10 && rating <= 100);
+        assert.ok(Math.abs(rating - previous.reputation[teamId][0]) <= 5.01);
+        assert.equal(prestige, rating >= 85 ? 5 : rating >= 65 ? 4 : rating >= 45 ? 3 : rating >= 25 ? 2 : 1);
+        assert.equal(history.length, historyLength);
+        assert.deepEqual(history.at(-1), { year, rating, prestige });
+      }
+    };
+    checkReputation(current, rollover, current.year, 1);
+    await reload();
+    assert.deepEqual((await snapshot()).reputation, rollover.reputation);
     assert.deepEqual(rollover.awards, current.awards);
     assert.ok(await page.evaluate(() => {
       const season = S.seasonHistory.at(-1);
       return season.playoffGames.length === 11 && season.champion === team().name &&
         team().roster.some(p => p.growthYear === season.year) &&
-        team().classHistory.some(entry => entry.year === season.year) && user().simSeasons === 1;
+        S.teams.every(t => t.classHistory.at(-1).count <= ANNUAL_SIGNING_LIMIT) &&
+        team().classHistory.at(-1).count === 0 && user().simSeasons === 1;
     }));
 
     console.log('Championship, popup controls, and first rollover verified.');
@@ -260,6 +296,7 @@ async function run() {
     const secondRollover = await snapshot();
     assert.equal(secondRollover.seasonCount, 2);
     assert.equal(secondRollover.year, rollover.year + 1);
+    checkReputation(current, secondRollover, current.year, 2);
     assert.equal(await page.evaluate(() => audit().passed), true);
     await nav('My Postseason');
     assert.ok(await page.getByText('Past Seasons', { exact: true }).isVisible());
@@ -273,6 +310,7 @@ async function run() {
     assert.equal(await page.evaluate(() => S.ended && user().retired && user().simSeasons === 35), true);
     assert.equal(await page.getByRole('button', { name: 'Start Next Season', exact: true }).count(), 0);
     const retirement = await snapshot();
+    assert.ok(retirement.reputation.every(([, , history]) => history.length === 2));
     await page.evaluate(() => endSeason());
     assert.deepEqual(await snapshot(), retirement);
     assert.deepEqual(errors, []);

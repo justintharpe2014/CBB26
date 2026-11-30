@@ -262,6 +262,7 @@
 
   function initializeSystems() {
     initializePostseason();
+    restoreUnitStats();
 
     for (const coach of S.coaches) {
       if (typeof sdCoachInit === "function") {
