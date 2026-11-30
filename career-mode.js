@@ -648,6 +648,8 @@ function canRecruit(r){
   );
 }
 
+window.sdCanRecruitProspect = canRecruit;
+
 function denyRecruit(){
   alert(
     "As a coordinator, you control "+
@@ -1076,19 +1078,6 @@ render=function(){
   }
 
   if(tab==="Recruiting" && u.role!=="HC"){
-    const cards=[
-      ...main.querySelectorAll(
-        ".card"
-      )
-    ];
-
-    /*
-     * Leave the existing recruiting engine
-     * intact. Disallowed positions cannot
-     * receive offers, visits, pitches,
-     * scouting or targeting.
-     */
-
     const notice=document.createElement(
       "div"
     );
