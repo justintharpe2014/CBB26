@@ -274,9 +274,12 @@
       balanceExistingClass();
     }
 
-    return originalRender.apply(
-      this, arguments
-    );
+    const result = originalRender.apply(this, arguments);
+    if (S?.offseason?.year === S.year && !S.ended) {
+      const main = document.getElementById('main');
+      if (main) main.insertAdjacentHTML('afterbegin', seasonAdvanceCard());
+    }
+    return result;
   };
 
   console.info(
