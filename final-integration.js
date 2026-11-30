@@ -49,6 +49,7 @@ expected=function(t){
 const sdBaseInfluence=influence;
 
 influence=function(r,t){
+  if(!recruitEligible(r,t))return -10000;
   let value=sdBaseInfluence(r,t);
 
   if(!r.sdBoosted)r.sdBoosted={};
@@ -142,6 +143,7 @@ function sdAIRecruitPlan(){
       let candidates=S.recruits
         .filter(r=>
           r.committed===null&&
+          recruitEligible(r,t)&&
           sdPosition(r.pos)===need.pos
         )
         .sort((a,b)=>{
