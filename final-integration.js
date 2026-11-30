@@ -234,7 +234,7 @@ sdHonors=function(year){
 
 /* Offseason player development. */
 
-function sdDevelopment(t,old){
+function sdOffseasonDevelopment(t,old,year){
   let lookup=new Map(
     old.map(p=>[p.id,p])
   );
@@ -260,7 +260,7 @@ function sdDevelopment(t,old){
       p.pot,p.ovr+extra
     );
 
-    p.growthYear=S.year-1;
+    p.growthYear=year;
 
     p.growthAmount=
       growth+
@@ -363,7 +363,7 @@ endSeason=function(){
   ))return;
 
   for(let t of S.teams){
-    sdDevelopment(t,old[t.id]);
+    sdOffseasonDevelopment(t,old[t.id],year);
 
     let record=t.history.find(
       h=>h.year===year

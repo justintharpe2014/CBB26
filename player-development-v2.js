@@ -22,11 +22,6 @@
 (function () {
   "use strict";
 
-  const oldOffseasonDevelopment =
-    typeof sdDevelopment === "function"
-      ? sdDevelopment
-      : null;
-
   const safe = value =>
     String(value ?? "").replace(
       /[&<>"']/g,
@@ -161,13 +156,7 @@
       String(S.week);
   }
 
-  /*
-   Keep the existing weekly integration
-   from depth.js. It already invokes
-   sdDevAdvanceWeek() after advancing
-   the regular-season calendar.
-  */
-
+  // The calendar runs training once after each simulated week.
   sdDevAdvanceWeek = function () {
     const d = state();
     const t = team();
@@ -496,7 +485,7 @@
         Assign up to three players to
         focused weekly development.
         Training runs automatically when
-        you simulate regular-season weeks.
+        you simulate regular-season and postseason weeks.
       </p>
 
       <div class="grid">
@@ -574,35 +563,7 @@
     `;
   }
 
-  /*
-   Fix the collision with final-integration.js.
-
-   That file calls sdDevelopment(team, oldRoster)
-   during the offseason.
-
-   Keep that call working, while restoring
-   sdDevelopment() as the actual screen.
-  */
-
-  sdDevelopment = function (...args) {
-    if (args.length > 0) {
-      if (oldOffseasonDevelopment) {
-        return oldOffseasonDevelopment.apply(
-          this, args
-        );
-      }
-      return;
-    }
-
-    return developmentScreen();
-  };
-
-  /*
-   The existing development-fix.js already
-   calls sdDevelopment() when the screen
-   opens, so no additional render wrapper
-   is necessary.
-  */
+  sdDevelopment = developmentScreen;
 
   console.info(
     "[Saturday Dynasty] Player Development v2 ready."

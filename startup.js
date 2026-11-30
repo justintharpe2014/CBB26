@@ -261,6 +261,8 @@
   }
 
   function initializeSystems() {
+    initializePostseason();
+
     for (const coach of S.coaches) {
       if (typeof sdCoachInit === "function") {
         sdCoachInit(coach);
@@ -352,14 +354,16 @@
       .then(() => {
         lastSavedAt = Date.now();
 
-        status(
-          "Saved: " +
-          snapshot.schoolName +
-          " · " +
-          snapshot.year +
-          " Week " +
-          snapshot.week
-        );
+        if (number === saveCounter) {
+          status(
+            "Saved: " +
+            snapshot.schoolName +
+            " · " +
+            snapshot.year +
+            " Week " +
+            snapshot.week
+          );
+        }
 
         console.info(
           "Career save #" + number +

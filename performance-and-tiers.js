@@ -486,7 +486,7 @@ function sdFullAudit(){
 
 const sdBeforePerformanceAdvance=advance;
 
-advance=function(){
+advance=function(...args){
   if(S?.ended){
     return alert(
       'Your coaching career has ended.'
@@ -496,7 +496,7 @@ advance=function(){
   const start=sdPerformanceNow();
 
   try{
-    return sdBeforePerformanceAdvance();
+    return sdBeforePerformanceAdvance(...args);
   }finally{
     const elapsed=
       sdPerformanceNow()-start;
