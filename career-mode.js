@@ -713,6 +713,7 @@ carousel=function(){
   const priorRole=u.role;
   const priorSchool=currentTeam.name;
 
+  const priorStaff=new Map(S.teams.map(t=>[t.id,{HC:t.coach,OC:t.oc,DC:t.dc}]));
   const result=previousCarousel();
 
   if(priorRole!=="HC"){
@@ -772,15 +773,22 @@ carousel=function(){
               ?"HC"
               :priorRole;
 
-        offers.push({
-          teamId:t.id,
-          role,
-          year:S.year
-        });
+        const slot=role==="HC"?"coach":role.toLowerCase();
+        if(priorStaff.get(t.id)?.[role]!==t[slot]){
+          offers.push({teamId:t.id,role,year:S.year});
+        }
       }
     }
   }
 
+  // Consider actual HC openings even when the random interview roll missed them.
+  for(const t of S.teams){
+    if(t.id===u.teamId||priorStaff.get(t.id)?.HC===t.coach)continue;
+    if(wins>=7|| (priorRole==="HC"&&t.prestige<currentTeam.prestige)){
+      if(!offers.some(o=>o.teamId===t.id&&o.role==="HC"))
+        offers.push({teamId:t.id,role:"HC",year:S.year});
+    }
+  }
   S.careerOffers=offers
     .sort((a,b)=>
       S.teams[b.teamId].prestige-
