@@ -89,11 +89,20 @@ async function run() {
       const previousCoach = await page.evaluate(() => team().oc);
       await firstHire.click();
       assert.notEqual(await page.evaluate(() => team().oc), previousCoach);
-      const begin = page.getByRole('button', { name: 'Begin regular season', exact: true });
+      const begin = page.getByRole('button', { name: 'Open transfer portal', exact: true });
       assert.equal(await begin.count(), 1);
       page.once('dialog', dialog => dialog.accept());
       await begin.click();
       await page.evaluate(({ year, week }) => advance(year, week, 'offseason'), before);
+      assert.equal((await snapshot()).offseason.portalWeek, 1);
+      await reload();
+      assert.equal((await snapshot()).offseason.portalWeek, 1);
+      for (let week = 1; week <= 4; week++) {
+        assert.equal((await snapshot()).offseason.portalWeek, week);
+        await page.getByRole('button', { name: 'Sim Portal Week', exact: true }).click();
+        await page.evaluate(({ year, week, portalWeek }) => advance(year, week, 'portal-' + portalWeek),
+          { year: before.year, week: before.week, portalWeek: week });
+      }
       const after = await snapshot();
       assert.equal(after.offseason, undefined);
       assert.equal(after.week, 1);

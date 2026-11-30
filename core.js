@@ -122,17 +122,32 @@ function currentOffseason() {
   return S.offseason?.year === S.year ? S.offseason : undefined;
 }
 
-function advance(year = S.year, week = S.week, offseasonId = currentOffseason() ? 'offseason' : null) {
+function offseasonActionId() {
+  const offseason = currentOffseason();
+  return offseason?.portalWeek ? 'portal-' + offseason.portalWeek : offseason ? 'offseason' : null;
+}
+
+function advance(year = S.year, week = S.week, offseasonId = offseasonActionId()) {
   const offseason = currentOffseason();
   // Ignore controls rendered before the calendar advanced.
-  if (year !== S.year || week !== S.week || offseasonId !== (offseason ? 'offseason' : null)) return;
+  if (year !== S.year || week !== S.week || offseasonId !== offseasonActionId()) return;
   if (S.ended) return alert('This 35-season dynasty is complete. Export your Hall of Fame career or begin a new dynasty.');
 
   if (offseason) {
-    delete S.offseason;
-    S.jobs = [];
-    S.careerOffers = [];
-    tab = 'Office';
+    if (!offseason.portalWeek) {
+      offseason.portalWeek = 1;
+      S.jobs = [];
+      S.careerOffers = [];
+      tab = 'Transfer Portal';
+    } else {
+      sdAdvancePortal();
+      if (offseason.portalWeek === 4) {
+        delete S.offseason;
+        tab = 'Office';
+      } else {
+        offseason.portalWeek++;
+      }
+    }
     save();
     return;
   }
@@ -180,13 +195,17 @@ function offseasonAdvanceCard(offseason) {
           <td>${before[p.id]}</td><td>${p.ovr}</td><td>${gain > 0 ? '+' : ''}${gain}</td></tr>`).join('')}
       </table>
     </details>` : ''}
-    <button onclick="if(confirm('Finish management and open the transfer portal?'))advance(${S.year}, ${S.week}, 'offseason')">Begin regular season</button>
+    <button onclick="if(confirm('Finish management and open the transfer portal?'))advance(${S.year}, ${S.week}, 'offseason')">Open transfer portal</button>
   </div>`;
 }
 
 function seasonAdvanceCard() {
   if (S.ended) return '<div class="card"><h3>Coaching Career Complete</h3></div>';
   const offseason = currentOffseason();
+  if (offseason?.portalWeek) {
+    return `<div class="card row"><h3>Transfer Portal · Week ${offseason.portalWeek} of 4</h3>
+      <button onclick="advance(${S.year}, ${S.week}, '${offseasonActionId()}')">Sim Portal Week</button></div>`;
+  }
   if (offseason) return offseasonAdvanceCard(offseason);
   const stage = S.week > 12 ? postseasonStage() : null;
   const title = stage?.label || 'Regular Season Week ' + S.week;

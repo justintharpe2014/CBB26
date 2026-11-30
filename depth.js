@@ -722,7 +722,7 @@ function sdRedshirt(pid) {
 /* STAFF MARKET */
 
 function staffHiringOpen() {
-  return !S.ended && user().role === "HC" && !!currentOffseason();
+  return !S.ended && user().role === "HC" && !!currentOffseason() && !currentOffseason().portalWeek;
 }
 
 function sdStaff() {
@@ -918,7 +918,7 @@ function sdPortal() {
             <td>
               <button onclick="
                 sdTakeTransfer('${x.id}')
-              ">
+              " ${!currentOffseason()?.portalWeek || x.pursuit?.[t.id]?.lastWeek === currentOffseason().portalWeek ? 'disabled' : ''}>
                 ${x.pursuit?.[t.id]?.lastWeek===S.offseason?.portalWeek&&S.offseason?.portalWeek?"Contacted":"Contact · "+(x.pursuit?.[t.id]?.interest||0)+" interest"}
               </button>
             </td>
@@ -930,14 +930,14 @@ function sdPortal() {
 }
 
 function sdTakeTransfer(id) {
- if(!S.offseason?.portalWeek)return alert('The transfer portal is not open.');
+ if(!currentOffseason()?.portalWeek)return alert('The transfer portal is not open.');
  const x=sdInit().transfers.find(x=>x.id===id&&x.year===S.year&&x.to===null);
  if(!x||x.from===team().id)return;
  const t=team(), week=S.offseason.portalWeek;
+ if(x.pursuit?.[t.id]?.lastWeek===week)return alert('You already contacted this player this week.');
+ if(t.roster.length>=95||(t.nil||0)<x.cost)return alert('Insufficient roster space or NIL budget.');
  x.pursuit ||= {};
  const bid=x.pursuit[t.id] ||= {interest:0,lastWeek:0};
- if(bid.lastWeek===week)return alert('You already contacted this player this week.');
- if(t.roster.length>=95||(t.nil||0)<x.cost)return alert('Insufficient roster space or NIL budget.');
  bid.lastWeek=week;bid.interest+=18+Math.round((user().recruit||60)/6);
  save();
 }
