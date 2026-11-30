@@ -801,6 +801,9 @@ function sdStaff() {
 }
 
 function sdHire(cid,role) {
+  if(user().role !== 'HC') return alert('Only the head coach can hire coordinators.');
+  if(S.offseason?.stage !== 'staff') return alert('Coordinator hiring opens during the offseason staff stage.');
+  if(!['oc','dc'].includes(role)) return;
   const x = c(cid);
   const t = team();
 
