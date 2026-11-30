@@ -919,7 +919,7 @@ function sdPortal() {
               <button onclick="
                 sdTakeTransfer('${x.id}')
               ">
-                Recruit
+                ${x.pursuit?.[t.id]?.lastWeek===S.offseason?.portalWeek&&S.offseason?.portalWeek?"Contacted":"Contact · "+(x.pursuit?.[t.id]?.interest||0)+" interest"}
               </button>
             </td>
           </tr>
@@ -930,54 +930,38 @@ function sdPortal() {
 }
 
 function sdTakeTransfer(id) {
-  const m = sdInit();
-
-  const x = m.transfers.find(
-    x => x.id === id &&
-         x.year === S.year &&
-         x.to === null
-  );
-
-  if (!x) return;
-
-  const t = team();
-
-  if (t.roster.length >= 95) {
-    return alert("Roster full.");
-  }
-
-  if ((t.nil || 0) < x.cost) {
-    return alert("Not enough NIL budget.");
-  }
-
-  const from = S.teams[x.from];
-
-  const index = from.roster.findIndex(
-    p => p.id === id
-  );
-
-  if (index < 0) {
-    return alert(
-      "Player no longer available."
-    );
-  }
-
-  const p = from.roster.splice(
-    index,1
-  )[0];
-
-  t.roster.push(p);
-  t.nil -= x.cost;
-  x.to = t.id;
-
-  addNews(
-    `TRANSFER: ${p.name} joins ` +
-    `${t.name} from ${from.name}`
-  );
-
-  save();
+ if(!S.offseason?.portalWeek)return alert('The transfer portal is not open.');
+ const x=sdInit().transfers.find(x=>x.id===id&&x.year===S.year&&x.to===null);
+ if(!x||x.from===team().id)return;
+ const t=team(), week=S.offseason.portalWeek;
+ x.pursuit ||= {};
+ const bid=x.pursuit[t.id] ||= {interest:0,lastWeek:0};
+ if(bid.lastWeek===week)return alert('You already contacted this player this week.');
+ if(t.roster.length>=95||(t.nil||0)<x.cost)return alert('Insufficient roster space or NIL budget.');
+ bid.lastWeek=week;bid.interest+=18+Math.round((user().recruit||60)/6);
+ save();
 }
-
+function sdAdvancePortal(){
+ const m=sdInit(), human=team(), week=S.offseason.portalWeek;
+ for(const x of m.transfers.filter(x=>x.year===S.year&&x.to===null)){
+  const from=S.teams[x.from], p=from?.roster.find(p=>p.id===x.id);
+  if(!p)continue;
+  x.pursuit ||= {};
+  for(const t of S.teams){
+   if(t.id===x.from||t.id===human.id||t.roster.length>=95||(t.nil||0)<x.cost)continue;
+   if(Math.random()<.035){
+    const bid=x.pursuit[t.id] ||= {interest:0,lastWeek:0};
+    bid.interest+=12+t.prestige*3;
+   }
+  }
+  const candidates=S.teams.filter(t=>t.id!==x.from&&t.roster.length<95&&(t.nil||0)>=x.cost&&x.pursuit[t.id]?.interest>0)
+   .map(t=>({t,score:x.pursuit[t.id].interest+t.prestige*3+rnd(0,12)})).sort((a,b)=>b.score-a.score);
+  if(!candidates.length|| (week<4&&(week===1||Math.random()>.35)))continue;
+  const t=candidates[0].t;
+  from.roster.splice(from.roster.indexOf(p),1);t.roster.push(p);t.nil-=x.cost;x.to=t.id;
+  if(t.id===human.id)addNews('TRANSFER: '+p.name+' joins '+t.name);
+ }
+}
 function sdMakePortal() {
   const m = sdInit();
 
