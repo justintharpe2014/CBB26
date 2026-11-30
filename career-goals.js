@@ -1054,16 +1054,7 @@
     }
   }
 
-  /*
-   SEASON HOOKS
-
-   Important: the postseason is simulated
-   inside endSeason(), before the calendar
-   advances. Capture completed outcomes
-   before calling the original function's
-   offseason roster reset.
-  */
-
+  // Evaluate annual goals around the offseason roster reset.
   const beforeEndSeason = endSeason;
 
   endSeason = function() {
@@ -1073,11 +1064,6 @@
       x => !x.retired &&
            x.teamId != null
     );
-
-    /*
-     Complete the underlying postseason.
-     It will advance to the new season.
-    */
 
     const result = beforeEndSeason();
 
@@ -1163,8 +1149,7 @@
   };
 
   /*
-   Capture final regular-season rankings
-   immediately before postseason begins.
+   Capture final season rankings immediately before rollover.
   */
 
   const postseasonWrapper = endSeason;

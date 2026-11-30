@@ -56,6 +56,7 @@
   }
 
   function getNextGame(t) {
+    if (S.week > 12) return upcomingPostseasonGame(t.id);
     if (!Array.isArray(S.games)) {
       return null;
     }
@@ -294,10 +295,9 @@
 
           <p class="muted">
             Week ${escText(game.week)}
-            · ${home ? "Home" : "Away"}
-            ${game.conference
-              ? " · Conference Game"
-              : " · Nonconference"}
+            · ${game.stage
+              ? (game.phase === "conference" ? "Conference Championship" : escText(game.phase))
+              : (home ? "Home" : "Away") + (game.conference ? " · Conference Game" : " · Nonconference")}
           </p>
 
           <div class="row" style="
@@ -329,20 +329,14 @@
           <p class="muted">
             ${result.note}
           </p>
+          ${game.stage ? '<button onclick="tab=\'My Postseason\';render()">View Postseason</button>' : ''}
         </div>
       `;
     } else {
       matchupHTML = `
         <div class="card">
-          <h3>Regular Season Complete</h3>
-
-          <p class="muted">
-            No remaining regular-season
-            games are scheduled.
-            Check My Postseason for
-            conference championships,
-            bowl games, and playoffs.
-          </p>
+          <h3>${S.week > 12 ? postseasonStage().label : "Next Opponent"}</h3>
+          <p class="muted">No game currently scheduled for your school.</p>
         </div>
       `;
     }

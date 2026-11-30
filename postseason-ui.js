@@ -1,14 +1,5 @@
 
-/*
- SATURDAY DYNASTY
- Postseason Results & Clean UI v1
-
- Load after career-mode.js and
- development-fix.js, BEFORE startup.js.
-
- Does not change game simulation,
- recruiting, or saved careers.
-*/
+/* Saturday Dynasty postseason schedule, bracket, and results. */
 
 (function () {
   'use strict';
@@ -131,11 +122,7 @@
       arguments
     );
 
-    if (
-      S &&
-      schoolId != null &&
-      year != null
-    ) {
+    if (schoolId != null && S.seasonHistory.some(season => season.year === year)) {
       const report = collect(
         year,
         schoolId,
@@ -258,26 +245,96 @@
     `;
   }
 
+  function bracketMarkup(state, results) {
+    const name = id => html(S.teams[id].name);
+    const games = state.fixtures.filter(game => game.phase.startsWith('CFP'));
+    return `
+      <h3>College Football Playoff</h3>
+      <details class="card">
+        <summary>Selection and seeds</summary>
+        <ol>${state.field.map((id, i) => `
+          <li>${name(id)}${i < 4 ? ' · First-round bye' : ''}</li>
+        `).join('')}</ol>
+      </details>
+      <div class="grid">
+        ${POSTSEASON_STAGES.slice(1, 5).map(stage => `
+          <div class="card">
+            <h4>${stage.label}</h4>
+            ${games.filter(game => game.stage === stage.id).map(game => {
+              const score = results.get(game.id);
+              return `<p>${name(game.a)} vs. ${name(game.b)}
+                <br><small>${score ? score.sa + '–' + score.sb + ' · ' + name(score.winner) + ' wins' : 'Upcoming'}</small></p>`;
+            }).join('') || '<p class="muted">Matchups pending</p>'}
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
   function allReportsMarkup() {
     const reports = ensureReports();
+    const school = currentSchool();
+    const state = S.postseasonState;
+    const active = state?.year === S.year && !S.ended;
+    const fixtures = active ? state.fixtures : [];
+    const conferences = fixtures.filter(game => game.phase === 'conference');
+    const bowls = fixtures.filter(game => game.phase === 'Bowl');
+    const results = new Map(S.postseason.filter(game => game.year === S.year)
+      .map(game => [game.id, game]));
+    const next = active && upcomingPostseasonGame(school.id);
+    const currentReport = active && collect(S.year, school.id, school.name);
+    const eliminated = currentReport && currentReport.games.some(game =>
+      game.stage.startsWith('CFP') && !game.win
+    );
+    const older = reports.filter(report => !active || report.year !== S.year);
 
     return `
-      <h2>My Postseason Results</h2>
+      <h2>My Postseason</h2>
+      ${active ? `
+        ${seasonAdvanceCard()}
+        <div class="card">
+          <h3>Next Opponent</h3>
+          <p>${next
+            ? html(S.teams[next.a === school.id ? next.b : next.a].name) + ' · ' +
+              stageName(next.phase) + ' · Week ' + next.week
+            : 'No game currently scheduled for your school.'}</p>
+          ${state.stage === 'conference' ? '<p>CFP selection and bowl assignments follow the conference championships.</p>' : ''}
+          ${state.stage === 'firstRound' && state.field.slice(0, 4).includes(school.id)
+            ? '<p>Your school has a first-round bye.</p>' : ''}
+          ${eliminated ? '<p>Your school was eliminated from the CFP.</p>' : ''}
+        </div>
+        ${currentReport.games.length ? reportMarkup(currentReport) : ''}
+        ${conferences.length ? `
+          <details class="card">
+            <summary>Conference Championships</summary>
+            ${conferences.map(game => fixtureMarkup(game, results.get(game.id), game.slot)).join('')}
+          </details>
+        ` : ''}
+        ${state.field.length ? bracketMarkup(state, results) : ''}
+        ${bowls.length ? bowlMarkup(bowls, results) : ''}
+      ` : ''}
+      ${older.length ? '<h3>Past Seasons</h3>' + older.slice().reverse().map(reportMarkup).join('') : ''}
+      ${!active && !older.length ? reportMarkup(null) : ''}
+    `;
+  }
 
-      <p class="muted">
-        Your school's results only,
-        win or lose. Older seasons
-        appear below.
-      </p>
+  function fixtureMarkup(game, score, label = '') {
+    return `<p>${label ? '<strong>' + html(label) + '</strong><br>' : ''}
+      ${html(S.teams[game.a].name)} vs. ${html(S.teams[game.b].name)}
+      <small> · ${score ? score.sa + '–' + score.sb : 'Upcoming'}</small></p>`;
+  }
 
-      ${
-        reports.length
-          ? reports.slice()
-              .reverse()
-              .map(reportMarkup)
-              .join('')
-          : reportMarkup(null)
-      }
+  function bowlMarkup(fixtures, results) {
+    return `
+      <details class="card">
+        <summary>Bowl Schedule &amp; Results</summary>
+        ${POSTSEASON_STAGES.slice(1, 5).map(stage => {
+          const games = fixtures.filter(game => game.stage === stage.id);
+          if (!games.length) return '';
+          return `<h4>${stage.label} Week</h4>
+            ${games.map(game => fixtureMarkup(game, results.get(game.id))).join('')}`;
+        }).join('')}
+      </details>
     `;
   }
 
@@ -379,30 +436,14 @@
     if (tab === 'My Postseason') {
       main.innerHTML = allReportsMarkup();
 
-    } else if (tab === 'Office') {
-      const reports = ensureReports();
+    } else if (tab === 'Office' && S.week <= 12) {
+      const report = ensureReports().at(-1);
 
-      if (
-        reports.length &&
-        !document.getElementById(
-          'sd-latest-postseason'
-        )
-      ) {
-        const panel =
-          document.createElement('section');
-
+      if (report?.games.length) {
+        const panel = document.createElement('section');
         panel.id = 'sd-latest-postseason';
-
-        panel.innerHTML =
-          '<h2>Latest Postseason</h2>' +
-          reportMarkup(
-            reports[reports.length - 1]
-          );
-
-        main.insertBefore(
-          panel,
-          main.firstChild
-        );
+        panel.innerHTML = reportMarkup(report);
+        main.appendChild(panel);
       }
     }
 

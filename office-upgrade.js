@@ -50,6 +50,7 @@
       ours,
       theirs,
       won: ours > theirs,
+      stage: g.phase === "conference" ? "Conference Championship" : g.phase !== "regular" ? g.phase : "",
       conference: !!g.conference
     };
   }
@@ -77,8 +78,9 @@
           <div style="flex:1;min-width:0;">
             <b>${escapeText(g.opponent)}</b>
             <div class="muted" style="font-size:12px;">
-              Week ${escapeText(g.week)}
-              ${g.conference ? " · Conference" : ""}
+              ${g.stage
+                ? escapeText(g.stage)
+                : "Week " + escapeText(g.week) + (g.conference ? " · Conference" : "")}
             </div>
           </div>
 
@@ -95,15 +97,13 @@
   }
 
   function buildResults(t) {
-    const games = Array.isArray(S.games)
-      ? S.games.filter(
-          g =>
-            String(g.a) === String(t.id) ||
-            String(g.b) === String(t.id)
-        )
-      : [];
+    const games = [
+      ...S.games,
+      ...S.postseason.filter(game => game.year === S.year)
+    ];
 
     const completed = games
+      .filter(game => String(game.a) === String(t.id) || String(game.b) === String(t.id))
       .map(g => gameData(g, t))
       .filter(Boolean)
       .sort((a, b) => Number(a.week) - Number(b.week));

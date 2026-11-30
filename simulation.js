@@ -6,17 +6,156 @@ function simGame(g){if(g.played)throw Error('Duplicate game simulation');let a=S
  if(winner.id===team().id||loser.id===team().id){addNews(`${winner.name} beat ${loser.name} ${ws}-${ls} (${g.phase||'regular'})`);if(winner.id===team().id&&g.rivalry&&g.phase==='regular')spotlight('win','RIVALRY VICTORY',g.rivalry,`${winner.name} ${ws} — ${ls} ${loser.name}`);if(winner.id===team().id&&g.phase&&g.phase!=='regular')spotlight('win',g.phase==='CFP National Championship'?'NATIONAL CHAMPIONS':g.phase==='conference'?'CONFERENCE CHAMPIONS':g.phase==='Bowl'?'BOWL CHAMPIONS':'PLAYOFF VICTORY',winner.name,`${winner.name} ${ws} — ${ls} ${loser.name}`);user().xp+=winner.id===team().id?75:25}
  return winner}
 function standings(conf){return S.teams.filter(t=>t.conf===conf).sort((a,b)=>b.cwins-a.cwins||b.wins-a.wins||expected(b)-expected(a))}
-function postgame(a,b,phase){let g={week:13,a:a.id,b:b.id,played:false,conference:false,phase};let winner=simGame(g);S.postseason.push({...g,year:S.year});return winner}
-function endSeason(){if(S.games.filter(g=>g.phase==='regular').some(g=>!g.played))throw Error('Cannot end season with unplayed regular games');
- let champions=[];for(let conf of Object.keys(groups).filter(x=>x!=='Independent')){let st=standings(conf);if(st.length<2)continue;let w=postgame(st[0],st[1],'conference');champions.push(w);c(w.coach).career.conferenceTitles++;if(w.id===team().id)addNews('Conference championship won!')}
- let ranked=[...S.teams].sort((a,b)=>b.wins-a.wins||expected(b)-expected(a));let auto=[...champions].sort((a,b)=>ranked.indexOf(a)-ranked.indexOf(b)).slice(0,5),field=[...auto];for(let t of ranked)if(field.length<12&&!field.includes(t))field.push(t);
- // 12-team CFP: top 4 seeds get byes; first round 5v12,6v11,7v10,8v9.
- field.sort((a,b)=>ranked.indexOf(a)-ranked.indexOf(b));let playoffGames=[];function pg(a,b,round){let w=postgame(a,b,round);c(w.coach).career.playoffWins++;playoffGames.push({round,winner:w.name,loser:(w===a?b:a).name});return w}
- let r1=[pg(field[4],field[11],'CFP First Round'),pg(field[5],field[10],'CFP First Round'),pg(field[6],field[9],'CFP First Round'),pg(field[7],field[8],'CFP First Round')];
- let q=[pg(field[0],r1[3],'CFP Quarterfinal'),pg(field[1],r1[2],'CFP Quarterfinal'),pg(field[2],r1[1],'CFP Quarterfinal'),pg(field[3],r1[0],'CFP Quarterfinal')];let semi=[pg(q[0],q[3],'CFP Semifinal'),pg(q[1],q[2],'CFP Semifinal')];let national=pg(semi[0],semi[1],'CFP National Championship');c(national.coach).career.titles++;S.champions.push({year:S.year,name:national.name});addNews(`${national.name} won the ${S.year} national championship`);
- // Every bowl victory is earned by an actual recorded bowl game, never a coin-flip award.
- let eligible=ranked.filter(t=>t.wins>=6&&!field.includes(t));let bowlGames=[];
- for(let i=0;i+1<eligible.length;i+=2){let a=eligible[i],b=eligible[i+1],w=postgame(a,b,'Bowl');c(w.coach).career.bowlWins++;bowlGames.push({winner:w.name,loser:(w===a?b:a).name,score:S.postseason.at(-1).sa+'-'+S.postseason.at(-1).sb});}
+const POSTSEASON_STAGES = [
+  { id: 'conference', label: 'Conference Championship Week', action: 'Sim Week · Conference Championships' },
+  { id: 'firstRound', label: 'CFP First Round', action: 'Sim Week · CFP First Round' },
+  { id: 'quarterfinal', label: 'CFP Quarterfinals', action: 'Sim Week · CFP Quarterfinals' },
+  { id: 'semifinal', label: 'CFP Semifinals', action: 'Sim Week · CFP Semifinals' },
+  { id: 'championship', label: 'National Championship', action: 'Sim Week · National Championship' },
+  { id: 'rollover', label: 'Postseason Complete', action: 'Start Next Season' }
+];
+
+function postseasonStage() {
+  return POSTSEASON_STAGES.find(stage => stage.id === S.postseasonState?.stage)
+    || POSTSEASON_STAGES[0];
+}
+
+function addPostseasonGame(state, stage, a, b, phase, slot) {
+  const week = 13 + POSTSEASON_STAGES.findIndex(entry => entry.id === stage);
+  state.fixtures.push({
+    id: state.year + ':' + stage + ':' + phase + ':' + slot,
+    year: state.year,
+    stage,
+    week,
+    a,
+    b,
+    phase,
+    slot,
+    conference: false
+  });
+}
+
+function initializePostseason() {
+  if (S.postseasonState?.year === S.year) return S.postseasonState;
+  if (S.week !== 13 || S.ended || S.games.some(game => !game.played)) return null;
+
+  const state = { year: S.year, stage: 'conference', field: [], fixtures: [] };
+  for (const conf of Object.keys(groups).filter(conf => conf !== 'Independent')) {
+    const [a, b] = standings(conf);
+    if (b) addPostseasonGame(state, 'conference', a.id, b.id, 'conference', conf);
+  }
+  S.postseasonState = state;
+  return state;
+}
+
+function selectPostseasonField(state, conferenceGames) {
+  const ranked = [...S.teams].sort((a, b) => b.wins - a.wins || expected(b) - expected(a));
+  const rank = new Map(ranked.map((t, i) => [t.id, i]));
+  // The five highest-ranked conference winners qualify automatically.
+  const champions = conferenceGames.map(game => game.winner)
+    .sort((a, b) => rank.get(a) - rank.get(b));
+  const field = [...new Set([...champions.slice(0, 5), ...ranked.map(t => t.id)])]
+    .slice(0, 12).sort((a, b) => rank.get(a) - rank.get(b));
+  state.field = field;
+
+  // Seeds 1–4 receive byes. Seeds 5–12 play in the existing fixed bracket.
+  for (let slot = 0; slot < 4; slot++) {
+    addPostseasonGame(state, 'firstRound', field[4 + slot], field[11 - slot], 'CFP First Round', slot);
+  }
+
+  const eligible = ranked.filter(t => t.wins >= 6 && !field.includes(t.id));
+  const bowlWeeks = POSTSEASON_STAGES.slice(1, 5);
+  for (let i = 0; i + 1 < eligible.length; i += 2) {
+    const slot = i / 2;
+    addPostseasonGame(state, bowlWeeks[slot % bowlWeeks.length].id, eligible[i].id, eligible[i + 1].id, 'Bowl', slot);
+  }
+  addNews('The CFP field and bowl matchups have been announced.');
+}
+
+function scheduleNextPostseasonRound(state, games) {
+  const winners = games.filter(game => game.phase !== 'Bowl').map(game => game.winner);
+  switch (state.stage) {
+    case 'conference':
+      selectPostseasonField(state, games);
+      break;
+    case 'firstRound':
+      for (let slot = 0; slot < 4; slot++) {
+        addPostseasonGame(state, 'quarterfinal', state.field[slot], winners[3 - slot], 'CFP Quarterfinal', slot);
+      }
+      break;
+    case 'quarterfinal':
+      addPostseasonGame(state, 'semifinal', winners[0], winners[3], 'CFP Semifinal', 0);
+      addPostseasonGame(state, 'semifinal', winners[1], winners[2], 'CFP Semifinal', 1);
+      break;
+    case 'semifinal':
+      addPostseasonGame(state, 'championship', winners[0], winners[1], 'CFP National Championship', 0);
+      break;
+  }
+}
+
+function simulatePostseasonWeek() {
+  const state = initializePostseason();
+  if (!state || state.stage === 'rollover') return false;
+
+  const results = new Map(S.postseason.filter(game => game.year === S.year).map(game => [game.id, game]));
+  const games = state.fixtures.filter(game => game.stage === state.stage).map(fixture => {
+    if (results.has(fixture.id)) return results.get(fixture.id);
+
+    const game = { ...fixture, played: false };
+    const winner = simGame(game);
+    S.postseason.push(game);
+    const career = c(winner.coach).career;
+
+    if (game.phase === 'conference') {
+      career.conferenceTitles++;
+      if (winner.id === team().id) addNews('Conference championship won!');
+    } else if (game.phase === 'Bowl') {
+      career.bowlWins++;
+    } else {
+      career.playoffWins++;
+      if (game.phase === 'CFP National Championship') {
+        career.titles++;
+        S.champions.push({ year: S.year, name: winner.name });
+        addNews(`${winner.name} won the ${S.year} national championship`);
+      }
+    }
+    return game;
+  });
+
+  scheduleNextPostseasonRound(state, games);
+  const current = POSTSEASON_STAGES.indexOf(postseasonStage());
+  state.stage = POSTSEASON_STAGES[current + 1].id;
+  return true;
+}
+
+function upcomingPostseasonGame(schoolId) {
+  const fixtures = S.postseasonState?.fixtures || [];
+  const played = new Set(S.postseason.filter(game => game.year === S.year).map(game => game.id));
+  return fixtures.filter(game =>
+    (game.a === schoolId || game.b === schoolId) && !played.has(game.id)
+  ).sort((a, b) => a.week - b.week)[0];
+}
+
+function canEndSeason() {
+  return !S.ended && S.postseasonState?.year === S.year &&
+    S.postseasonState.stage === 'rollover' && !S.seasonHistory.some(season => season.year === S.year);
+}
+
+function endSeason() {
+ const state = S.postseasonState;
+ if (!canEndSeason()) return;
+ const games = S.postseason.filter(game => game.year === S.year);
+ const national = S.teams[games.find(game => game.phase === 'CFP National Championship').winner];
+ const field = state.field.map(id => S.teams[id]);
+ const champions = games.filter(game => game.phase === 'conference').map(game => S.teams[game.winner]);
+ const result = game => ({
+   winner: S.teams[game.winner].name,
+   loser: S.teams[game.winner === game.a ? game.b : game.a].name
+ });
+ const playoffGames = games.filter(game => game.phase.startsWith('CFP'))
+   .map(game => ({ round: game.phase, ...result(game) }));
+ const bowlGames = games.filter(game => game.phase === 'Bowl')
+   .map(game => ({ ...result(game), score: game.sa + '-' + game.sb }));
  // Finish recruiting and sign senior class; no 2026 junior/sophomore recruiting.
  for(let r of S.recruits.filter(x=>x.committed===null)){let scores=S.teams.map(t=>({t,v:influence(r,t)+(r.offer&&t.id===team().id?12:0)})).sort((a,b)=>b.v-a.v);r.committed=scores[0].t.id}
  let classes=S.teams.map(t=>({t,rs:S.recruits.filter(r=>r.committed===t.id)})).sort((a,b)=>b.rs.reduce((v,r)=>v+r.stars*r.stars,0)-a.rs.reduce((v,r)=>v+r.stars*r.stars,0));classes.forEach((x,i)=>{let hc=c(x.t.coach);if(i<5)hc.career.top5++;if(i===0)hc.career.no1++;hc.career.fiveStars+=x.rs.filter(r=>r.stars===5).length;x.t.classHistory.push({year:S.year,rank:i+1,count:x.rs.length})});
@@ -24,7 +163,7 @@ function endSeason(){if(S.games.filter(g=>g.phase==='regular').some(g=>!g.played
  for(let t of S.teams){t.history.push({year:S.year,w:t.wins,l:t.losses,cw:t.cwins,cl:t.closses});let incoming=S.recruits.filter(r=>r.committed===t.id).map(r=>({...player(r.pos,1,r.ovr),name:r.name,dev:r.dev,pot:r.pot,origin:{stars:r.stars,rank:r.rank}}));t.roster=t.roster.filter(p=>p.yr<4).map(p=>({...p,yr:p.yr+1,ovr:Math.min(p.pot,p.ovr+rnd(0,4)+(c(t.coach)?.skills.Developer||0))}));t.roster.push(...incoming);while(t.roster.length<85)t.roster.push(player(one(positions),1,55+t.prestige*5));t.roster.sort((a,b)=>b.ovr-a.ovr);t.roster=t.roster.slice(0,95);t.wins=t.losses=t.cwins=t.closses=0}
  for(let x of S.coaches.filter(z=>z.role==='HC'&&!z.retired)){x.simSeasons=(x.simSeasons||0)+1;x.age=(x.age||45)+1;if(x.simSeasons>=35){x.retired=true;x.retirementReason='35-season career limit';x.retiredYear=S.year;if(x.id!==S.user){let assigned=S.teams.find(t=>t.coach===x.id);if(assigned){let successor=coach(nm(),'HC',assigned.id);successor.mentorId=x.id;successor.history.push({year:S.year,event:'Succeeded '+x.name});S.coaches.push(successor);assigned.coach=successor.id;x.teamId=null}}}}
  if(user().retired){S.ended=true;S.endingYear=S.year;addNews('Your 35-season coaching career is complete. Hall of Fame record finalized.');spotlight('career','35 SEASONS COMPLETE','Your coaching legacy is now permanent',`${user().career.wins} wins · ${user().career.titles} national titles · ${scoreCoach(user()).toLocaleString()} legacy points`);return}
- carousel();S.year++;S.week=1;makeRecruits(S);schedule(S);S.hours=600+user().skills.Recruiter*75;addNews(`Welcome to ${S.year}. ${S.coachCoverage} real preseason HC names seeded.`)
+ carousel();S.year++;S.week=1;delete S.postseasonState;makeRecruits(S);schedule(S);S.hours=600+user().skills.Recruiter*75;addNews(`Welcome to ${S.year}. ${S.coachCoverage} real preseason HC names seeded.`)
 }
 function carousel(){S.jobs=[];let openings=[];for(let t of S.teams){let hc=c(t.coach);if(!hc||hc.id===S.user)continue;let last=t.history.at(-1);if(!last)continue;let bad=last.w<=3?0.38:last.w<=5?0.16:0.025;let retirement=hc.age>68?0.18:0;if(Math.random()<bad+retirement){hc.retired=true;hc.teamId=null;openings.push(t)}}
  for(let t of openings){if(t.prestige>=team().prestige&&team().history.at(-1)?.w>=7)S.jobs.push(t.id);let candidates=S.coaches.filter(x=>!x.retired&&x.id!==S.user&&x.role!=='HC'&&x.teamId!==t.id).sort((a,b)=>(b.skill+b.recruit*.15)-(a.skill+a.recruit*.15));let hire=candidates.shift();if(!hire){hire=coach(nm(),'HC',t.id);S.coaches.push(hire)}else{let prev=S.teams.find(z=>z.oc===hire.id||z.dc===hire.id);if(prev){let role=prev.oc===hire.id?'oc':'dc';let repl=coach(nm(),role.toUpperCase(),prev.id);S.coaches.push(repl);prev[role]=repl.id}hire.role='HC';hire.teamId=t.id;hire.retired=false}t.coach=hire.id;addNews(`${t.name} hired ${hire.name} as head coach`)}

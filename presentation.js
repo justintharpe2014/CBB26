@@ -84,10 +84,6 @@ render=function(){
   let el=document.getElementById('main');
   if(tab==='Office'){
     el.insertAdjacentHTML('afterbegin',`<div class="card ${S.mode==='arcade'?'arcade':'mode'}"><div class="row"><div><b>${S.mode==='arcade'?'ARCADE DYNASTY':'SIMULATION DYNASTY'}</b><p class="muted">Career season ${Math.min(35,(user().simSeasons||0)+1)} of 35 ${S.ended?'· RETIRED':''}</p></div>${S.mode==='arcade'?'<button onclick="showCreator()">Create Coach / Player</button>':''}</div></div>`);
-    if(S.ended){
-      let b=el.querySelector('button[onclick="advance()"]');
-      if(b)b.disabled=true;
-    }
   }
   if(tab==='Hall of Fame'){
     let h=el.querySelector('h2');

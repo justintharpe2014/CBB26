@@ -214,20 +214,12 @@
     };
   }
 
-  /*
-   Wrap the original full-season
-   transition without replacing it.
-
-   This assumes endSeason() still
-   performs roster advancement.
-   If postseason becomes staged,
-   move this bonus to the dedicated
-   offseason roster-transition step.
-  */
+  // Apply returning-player bonuses during the annual roster transition.
   if (typeof endSeason === "function") {
     const originalEndSeason = endSeason;
 
     endSeason = function () {
+      if (!canEndSeason()) return;
       const before = snapshotRosters();
       const previousYear = S.year;
 

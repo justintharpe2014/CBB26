@@ -1085,39 +1085,6 @@ function sdHonors(year) {
   });
 }
 
-/* WEEKLY DEVELOPMENT INTEGRATION */
-
-const sdPreviousAdvance = advance;
-
-advance = function() {
-  const beforeYear = S.year;
-  const beforeWeek = S.week;
-
-  const result = sdPreviousAdvance();
-
-  /*
-   A completed regular-season week
-   triggers one training session.
-  */
-
-  if (
-    S.year === beforeYear &&
-    S.week === beforeWeek + 1 &&
-    beforeWeek <= 12
-  ) {
-    sdDevAdvanceWeek();
-
-    /*
-     The existing advance() saves before
-     returning. Save again so development
-     gains are included in the checkpoint.
-    */
-    save();
-  }
-
-  return result;
-};
-
 /* OFFSEASON INTEGRATION */
 
 const sdOriginalEnd = endSeason;
