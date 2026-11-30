@@ -92,6 +92,8 @@
     const isHC = role === "HC";
 
     if (r.seasons === 0) return false;
+    // Experienced head coaches may rebuild their careers at smaller programs.
+    if (isHC && r.role === "HC" && r.headSeasons >= 2 && p < team().prestige && p <= 3) return true;
 
     /*
      Coordinator jobs:
