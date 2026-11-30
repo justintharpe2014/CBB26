@@ -78,31 +78,30 @@ async function run() {
       await dismissSpotlight();
     };
     const completeOffseason = async () => {
-      const stages = ['career', 'staff', 'portal', 'preseason'];
-      const complete = () => page.getByRole('button', { name: 'Complete stage', exact: true });
-      for (const [index, stage] of stages.entries()) {
-        const before = await snapshot();
-        assert.equal(before.offseason.stage, stage);
-        if (stage === 'staff') {
-          await reload();
-          assert.deepEqual((await snapshot()).offseason, before.offseason);
-          await nav('Staff Market');
-          const firstHire = page.locator('button[onclick*="sdHire"]').first();
-          assert.ok(await firstHire.isEnabled());
-          const previousCoach = await page.evaluate(() => team().oc);
-          await firstHire.click();
-          assert.notEqual(await page.evaluate(() => team().oc), previousCoach);
-        }
-        assert.equal(await complete().count(), 1);
-        await complete().click();
-        await page.evaluate(({ year, week, stage }) => advance(year, week, stage),
-          { year: before.year, week: before.week, stage });
-        const after = await snapshot();
-        assert.equal(after.offseason?.stage, stages[index + 1]);
-        assert.equal(after.week, 1);
-        assert.equal(after.seasonCount, before.seasonCount);
-        assert.deepEqual(after.units, before.units);
-      }
+      const before = await snapshot();
+      assert.equal(before.offseason.year, before.year);
+      await reload();
+      assert.deepEqual((await snapshot()).offseason, before.offseason);
+      assert.ok(await page.getByText(/training results.*returning players/).isVisible());
+      await nav('Staff Market');
+      const firstHire = page.locator('button[onclick*="sdHire"]').first();
+      assert.ok(await firstHire.isEnabled());
+      const previousCoach = await page.evaluate(() => team().oc);
+      await firstHire.click();
+      assert.notEqual(await page.evaluate(() => team().oc), previousCoach);
+      const begin = page.getByRole('button', { name: 'Begin regular season', exact: true });
+      assert.equal(await begin.count(), 1);
+      page.once('dialog', dialog => dialog.accept());
+      await begin.click();
+      await page.evaluate(({ year, week }) => advance(year, week, 'offseason'), before);
+      const after = await snapshot();
+      assert.equal(after.offseason, undefined);
+      assert.equal(after.week, 1);
+      assert.equal(after.seasonCount, before.seasonCount);
+      assert.deepEqual(after.units, before.units);
+      await nav('Staff Market');
+      assert.ok(await page.locator('button[onclick*="sdHire"]').first().isDisabled());
+      await nav('Office');
     };
     const regularSeason = async () => {
       // Advance the real calendar and bias only the human team's result to
