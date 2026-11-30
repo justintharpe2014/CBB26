@@ -123,8 +123,17 @@ function advance(year = S.year, week = S.week) {
   if (year !== S.year || week !== S.week) return;
   if (S.ended) return alert('This 35-season dynasty is complete. Export your Hall of Fame career or begin a new dynasty.');
 
+  if (S.offseason?.year === S.year) {
+    if (S.offseason.stage === 'career') { S.offseason.stage = 'staff'; tab = 'Staff Market'; }
+    else if (S.offseason.stage === 'staff') { S.offseason.stage = 'portal'; tab = 'Transfer Portal'; }
+    else if (S.offseason.stage === 'portal') { S.offseason.stage = 'preseason'; tab = 'Depth Chart'; }
+    else if (S.offseason.stage === 'preseason') { delete S.offseason; S.jobs=[]; S.careerOffers=[]; tab='Office'; }
+    save(); return;
+  }
   if (canEndSeason()) {
+    const previousYear=S.year;
     endSeason();
+    if (!S.ended && S.year !== previousYear) { S.offseason={year:S.year,stage:'career'}; tab='Carousel'; }
   } else {
     if (S.week <= 12) {
       for (const game of S.games.filter(game => game.week === S.week && !game.played)) simGame(game);
@@ -144,6 +153,10 @@ function advance(year = S.year, week = S.week) {
 
 function seasonAdvanceCard() {
   if (S.ended) return '<div class="card"><h3>Coaching Career Complete</h3></div>';
+  if (S.offseason?.year === S.year) {
+    const labels={career:'Career opportunities',staff:'Staff hiring and retention',portal:'Transfer portal',preseason:'Preseason preparation'};
+    return '<div class="card"><h3>Offseason · '+labels[S.offseason.stage]+'</h3><button onclick="advance('+S.year+','+S.week+')">Complete stage</button></div>';
+  }
   const stage = S.week > 12 ? postseasonStage() : null;
   const title = stage?.label || 'Regular Season Week ' + S.week;
   const action = stage?.action || 'Simulate Week';
