@@ -275,7 +275,7 @@
     }
 
     const result = originalRender.apply(this, arguments);
-    if (S?.offseason?.year === S.year && !S.ended) {
+    if (S && currentOffseasonStage() && !S.ended && tab !== 'Office') {
       const main = document.getElementById('main');
       if (main) main.insertAdjacentHTML('afterbegin', seasonAdvanceCard());
     }

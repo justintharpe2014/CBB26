@@ -721,6 +721,10 @@ function sdRedshirt(pid) {
 
 /* STAFF MARKET */
 
+function staffHiringOpen() {
+  return !S.ended && user().role === "HC" && currentOffseasonStage()?.id === "staff";
+}
+
 function sdStaff() {
   const t = team();
   const m = sdInit();
@@ -762,6 +766,7 @@ function sdStaff() {
     </div>
 
     <h3>Assistant Coach Market</h3>
+    ${staffHiringOpen() ? '' : '<p class="muted">Head coaches can hire coordinators during the offseason staff stage.</p>'}
 
     <section>
       <table>
@@ -779,11 +784,11 @@ function sdStaff() {
             <td>${x.role}</td>
 
             <td>
-              <button onclick="
+              <button ${staffHiringOpen() ? "" : "disabled"} onclick="
                 sdHire('${x.id}','oc')
               ">OC</button>
 
-              <button onclick="
+              <button ${staffHiringOpen() ? "" : "disabled"} onclick="
                 sdHire('${x.id}','dc')
               ">DC</button>
             </td>
@@ -802,7 +807,7 @@ function sdStaff() {
 
 function sdHire(cid,role) {
   if(user().role !== 'HC') return alert('Only the head coach can hire coordinators.');
-  if(S.offseason?.stage !== 'staff') return alert('Coordinator hiring opens during the offseason staff stage.');
+  if(!staffHiringOpen()) return alert('Coordinator hiring opens during the offseason staff stage.');
   if(!['oc','dc'].includes(role)) return;
   const x = c(cid);
   const t = team();

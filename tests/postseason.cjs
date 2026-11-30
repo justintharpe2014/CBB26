@@ -46,6 +46,7 @@ async function run() {
       year: S.year,
       week: S.week,
       state: S.postseasonState,
+      offseason: S.offseason,
       results: S.postseason.filter(game => game.year === S.year),
       seasonCount: S.seasonHistory.length,
       reputation: S.teams.map(t => [programReputation(t), t.prestige, t.reputationHistory || []]),
@@ -75,6 +76,33 @@ async function run() {
       await page.getByRole('button', { name: label, exact: true }).click();
       if (force) await page.evaluate(() => window.restoreTestRating());
       await dismissSpotlight();
+    };
+    const completeOffseason = async () => {
+      const stages = ['career', 'staff', 'portal', 'preseason'];
+      const complete = () => page.getByRole('button', { name: 'Complete stage', exact: true });
+      for (const [index, stage] of stages.entries()) {
+        const before = await snapshot();
+        assert.equal(before.offseason.stage, stage);
+        if (stage === 'staff') {
+          await reload();
+          assert.deepEqual((await snapshot()).offseason, before.offseason);
+          await nav('Staff Market');
+          const firstHire = page.locator('button[onclick*="sdHire"]').first();
+          assert.ok(await firstHire.isEnabled());
+          const previousCoach = await page.evaluate(() => team().oc);
+          await firstHire.click();
+          assert.notEqual(await page.evaluate(() => team().oc), previousCoach);
+        }
+        assert.equal(await complete().count(), 1);
+        await complete().click();
+        await page.evaluate(({ year, week, stage }) => advance(year, week, stage),
+          { year: before.year, week: before.week, stage });
+        const after = await snapshot();
+        assert.equal(after.offseason?.stage, stages[index + 1]);
+        assert.equal(after.week, 1);
+        assert.equal(after.seasonCount, before.seasonCount);
+        assert.deepEqual(after.units, before.units);
+      }
     };
     const regularSeason = async () => {
       // Advance the real calendar and bias only the human team's result to
@@ -266,7 +294,8 @@ async function run() {
         team().classHistory.at(-1).count === 0 && user().simSeasons === 1;
     }));
 
-    console.log('Championship, popup controls, and first rollover verified.');
+    await completeOffseason();
+    console.log('Championship, popup controls, first rollover, and offseason stages verified.');
     await regularSeason();
     await sim('Sim Week · Conference Championships');
     let eliminationWeek;
