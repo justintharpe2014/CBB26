@@ -169,10 +169,13 @@ async function run() {
     assert.equal(await page.locator('#modal').count(), 1);
     assert.equal(await page.locator('#spotlight').count(), 1);
     assert.match(await page.locator('script').last().getAttribute('src'), /startup\.js/);
+    const careerMenu = page.locator('#sd-save-controls > summary');
+    await careerMenu.click();
     await page.getByRole('button', { name: 'New Dynasty', exact: true }).click();
     assert.ok(await page.locator('#modal').isVisible());
     await page.locator('#modal').getByRole('button', { name: /close|cancel/i }).click();
     assert.ok(!(await page.locator('#modal').isVisible()));
+    assert.equal(await page.locator('#sd-save-controls[open]').count(), 0);
 
     const startingReputation = (await snapshot()).reputation;
     assert.equal(await page.evaluate(() => S.recruits.length), 3500);

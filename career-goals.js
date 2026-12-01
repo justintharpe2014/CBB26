@@ -1179,7 +1179,7 @@
   window.sdGoalsPanel = panel;
 
   /*
-   Add the goals panel to the Office.
+   Add delegation controls to Recruiting.
   */
 
   const beforeRender = render;
@@ -1193,13 +1193,6 @@
       document.getElementById("main");
 
     if (!main) return;
-
-    if (tab === "Office") {
-      main.insertAdjacentHTML(
-        "beforeend",
-        panel()
-      );
-    }
 
     if (tab === "Recruiting") {
       const cfg = sdRecruitStrategy();

@@ -347,3 +347,144 @@ dialog::backdrop {
     animation: none !important;
   }
 }
+
+.office-dash {
+  display: grid;
+  gap: 10px;
+}
+
+.office-dash > .card {
+  margin: 0;
+}
+
+.office-heading {
+  justify-content: space-between;
+  align-items: center;
+}
+
+.office-heading h2,
+.office-heading h3,
+.office-next h3,
+.office-ranking h2 {
+  margin: 0;
+}
+
+.office-next {
+  justify-content: space-between;
+  align-items: center;
+}
+
+.office-opponent {
+  margin: 4px 0 0;
+}
+
+.office-opponent span {
+  display: block;
+}
+
+.office-rank-row {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  gap: 12px;
+  margin-top: 6px;
+  text-align: left;
+}
+
+.office-rank-row > :last-child {
+  text-align: right;
+}
+
+.office-rank-row small:empty {
+  display: none;
+}
+
+.office-rank-row small {
+  display: block;
+}
+
+.office-fold summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 4px 0;
+}
+
+.office-own-row {
+  background: #233a55;
+  font-weight: 700;
+}
+
+.career-menu {
+  position: relative;
+  margin-left: auto;
+}
+
+.career-menu > summary {
+  cursor: pointer;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  white-space: nowrap;
+}
+
+.career-menu-actions {
+  position: absolute;
+  z-index: 6;
+  right: 0;
+  top: calc(100% + 4px);
+  display: grid;
+  gap: 4px;
+  min-width: max-content;
+  padding: 6px;
+  background: #0c1827;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  box-shadow: 0 8px 18px #0008;
+}
+
+#sd-save-status {
+  flex-basis: 100%;
+}
+
+.ranking-disclosure > summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 8px 0;
+}
+
+.rankings-page > section,
+.rankings-page > details {
+  margin: 10px 0;
+}
+
+.rankings-page h2,
+.rankings-page h3 {
+  margin: 0 0 6px;
+}
+
+.rankings-page table {
+  font-variant-numeric: tabular-nums;
+}
+
+.ranking-history-wrap {
+  overflow-x: auto;
+}
+
+@media (max-width: 540px) {
+  header {
+    padding-top: 10px;
+    padding-bottom: 8px;
+  }
+
+  header h1 {
+    font-size: 17px;
+  }
+
+  .office-rank-row {
+    padding: 6px 9px;
+  }
+
+  .office-dash .office-next {
+    align-items: end;
+  }
+}
