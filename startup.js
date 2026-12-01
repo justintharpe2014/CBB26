@@ -257,12 +257,22 @@
       }
     }
 
+    const staffById = new Map(result.coaches.map(staff => [staff.id, staff]));
+    for (const school of result.teams) {
+      for (const [slot, role] of [['oc', 'OC'], ['dc', 'DC']]) {
+        const staff = staffById.get(school[slot]);
+        if (staff) setCoachRole(staff, role);
+      }
+    }
+    for (const staff of result.coaches) setCoachRole(staff, staff.role);
+
     return result;
   }
 
   function initializeSystems() {
     initializePostseason();
     restoreUnitStats();
+    trackCurrentCoordinators();
 
     for (const coach of S.coaches) {
       if (typeof sdCoachInit === "function") {

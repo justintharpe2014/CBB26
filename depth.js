@@ -729,13 +729,9 @@ function sdStaff() {
   const t = team();
   const m = sdInit();
 
-  const available = S.coaches.filter(
-    x => !x.retired &&
-         x.role !== "HC" &&
-         x.teamId !== t.id
-  ).sort(
-    (a,b) => b.skill - a.skill
-  ).slice(0,12);
+  const available = S.coaches.filter(x => !x.retired && coordinatorSchemes(x.role) && x.teamId !== t.id)
+    .sort((a, b) => b.skill - a.skill);
+  const candidates = ['OC', 'DC'].flatMap(role => available.filter(x => x.role === role).slice(0, 6));
 
   return `
     <h2>Staff Hiring & Development</h2>
@@ -773,24 +769,20 @@ function sdStaff() {
         <tr>
           <th>Coach</th>
           <th>Rating</th>
-          <th>Role</th>
+          <th>Scheme</th>
           <th>Hire</th>
         </tr>
 
-        ${available.map(x => `
+        ${candidates.map(x => `
           <tr>
             <td>${esc(x.name)}</td>
             <td>${x.skill}</td>
-            <td>${x.role}</td>
+            <td>${esc(x.scheme)}</td>
 
             <td>
-              <button ${staffHiringOpen() ? "" : "disabled"} onclick="
-                sdHire('${x.id}','oc')
-              ">OC</button>
-
-              <button ${staffHiringOpen() ? "" : "disabled"} onclick="
-                sdHire('${x.id}','dc')
-              ">DC</button>
+              <button ${staffHiringOpen() ? "" : "disabled"} onclick="sdHire('${x.id}','${x.role.toLowerCase()}')">
+                Hire ${x.role}
+              </button>
             </td>
           </tr>
         `).join("")}
@@ -815,7 +807,7 @@ function sdHire(cid,role) {
   if (
     !x ||
     x.retired ||
-    x.role === "HC" ||
+    x.role !== role.toUpperCase() ||
     x.teamId === t.id
   ) return;
 
@@ -825,6 +817,7 @@ function sdHire(cid,role) {
   );
 
   if (oldTeam) {
+    recordCoordinatorDeparture(x, oldTeam, t, x.role);
     const oldRole =
       oldTeam.oc === x.id ? "oc" : "dc";
 
@@ -842,13 +835,14 @@ function sdHire(cid,role) {
   const previous = c(t[role]);
 
   if (previous) {
-    previous.retired = true;
+    recordCoordinatorDeparture(previous, t, null, null, "replaced");
     previous.teamId = null;
   }
 
-  x.role = role.toUpperCase();
+  setCoachRole(x, role.toUpperCase());
   x.teamId = t.id;
   t[role] = x.id;
+  trackCurrentCoordinators();
 
   sdInit().staffMoves.push(
     `${S.year}: ${t.name} hired ` +

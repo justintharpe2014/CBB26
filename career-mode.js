@@ -24,23 +24,6 @@
 
 "use strict";
 
-const OFFENSE=[
-  "Spread",
-  "Air Raid",
-  "Pro Style",
-  "Power Run",
-  "Option",
-  "RPO"
-];
-
-const DEFENSE=[
-  "4-3",
-  "3-4",
-  "4-2-5",
-  "3-3-5",
-  "4-4"
-];
-
 const OFFENSIVE_POS=[
   "QB","HB","RB","FB","WR",
   "TE","OT","OG","C"
@@ -201,13 +184,15 @@ function placeCoach(u,t,role){
   const outgoing=c(t[slot]);
 
   if(outgoing && outgoing.id!==u.id){
+    recordCoordinatorDeparture(outgoing, t, null, null, 'replaced');
     outgoing.teamId=null;
     outgoing.retired=false;
   }
 
   t[slot]=u.id;
   u.teamId=t.id;
-  u.role=role;
+  setCoachRole(u,role);
+  trackCurrentCoordinators();
 }
 
 function roleLabel(role){
@@ -303,14 +288,14 @@ function refreshScheme(){
       "Defensive scheme";
 
     schemeEl.innerHTML=options(
-      DEFENSE,"4-2-5"
+      DEFENSIVE_SCHEMES,"4-2-5"
     );
   }else{
     schemeLabel.textContent=
       "Offensive scheme";
 
     schemeEl.innerHTML=options(
-      OFFENSE,"Spread"
+      OFFENSIVE_SCHEMES,"Spread"
     );
   }
 }
@@ -454,14 +439,14 @@ window.sdCreateCareer=function(){
 
   if(
     role==="DC" &&
-    !DEFENSE.includes(scheme)
+    !DEFENSIVE_SCHEMES.includes(scheme)
   ){
     return alert("Choose a defensive scheme.");
   }
 
   if(
     role!=="DC" &&
-    !OFFENSE.includes(scheme)
+    !OFFENSIVE_SCHEMES.includes(scheme)
   ){
     return alert("Choose an offensive scheme.");
   }
@@ -530,52 +515,7 @@ function schemeBonus(t){
   const u=user();
   const plan=u.gamePlan||CAREER_DEFAULTS;
 
-  const roster=t.roster||[];
-
-  function avg(pos){
-    const list=roster.filter(
-      p=>pos.includes(p.pos)
-    );
-
-    if(!list.length)return 60;
-
-    return list.reduce(
-      (sum,p)=>sum+p.ovr,0
-    )/list.length;
-  }
-
-  const pass=avg(["QB","WR","TE"]);
-  const run=avg(["HB","RB","FB","OT","OG","C"]);
-  const front=avg(["DE","DT","OLB","MLB"]);
-  const secondary=avg(["CB","FS","SS"]);
-
-  let bonus=0;
-
-  switch(u.scheme){
-    case "Air Raid":
-      bonus=(pass-65)/16;
-      break;
-    case "Spread":
-    case "RPO":
-      bonus=(pass+run-130)/32;
-      break;
-    case "Power Run":
-    case "Option":
-      bonus=(run-65)/16;
-      break;
-    case "Pro Style":
-      bonus=(pass+run-130)/34;
-      break;
-    case "4-3":
-    case "3-4":
-    case "4-4":
-      bonus=(front-65)/16;
-      break;
-    case "4-2-5":
-    case "3-3-5":
-      bonus=(secondary-65)/16;
-      break;
-  }
+  let bonus = u.role === "HC" ? schemeFit(t.roster || [], u.scheme) : 0;
 
   if(plan.tempo==="Fast"){
     bonus+=0.3;
@@ -955,8 +895,7 @@ window.sdGamePlan=function(){
         <input id="gpKeyCalls"
           type="checkbox"
           ${p.keyCalls?"checked":""}>
-        Enable optional critical-situation
-        play calling
+        Pause close rivalry, coaching tree, conference title, and playoff games for a late-game decision
       </label>
 
       <button onclick="sdSaveGamePlan()">
