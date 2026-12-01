@@ -39,15 +39,16 @@
       ? Number(value)
       : 0;
 
-  const offense = [
-    "QB","HB","RB","FB","WR","TE",
-    "OT","OG","C"
+  const TRAINING_SLOTS = 3;
+  const units = [
+    { role: "OC", label: "Offense", slot: "oc", positions: SD_OFFENSE },
+    { role: "DC", label: "Defense", slot: "dc", positions: SD_DEFENSE }
   ];
 
-  const defense = [
-    "DE","DT","OLB","MLB","LB",
-    "CB","FS","SS","S"
-  ];
+  function trainingUnit(p) {
+    // Preserve head coaches' kicker and punter plans in the offensive allotment.
+    return SD_DEFENSE.includes(p.pos) ? units[1] : units[0];
+  }
 
   const focusByPosition = {
     QB: ["Passing Mechanics","Decision Making","Mobility"],
@@ -72,46 +73,13 @@
     P: ["Accuracy","Kick Power","Consistency"]
   };
 
-  function state() {
-    if (!S.management) S.management = {};
-    if (!S.management.development) {
-      S.management.development = {};
-    }
-
-    const d = S.management.development;
-
-    if (!Array.isArray(d.assignments)) {
-      d.assignments = [];
-    }
-
-    if (!Array.isArray(d.history)) {
-      d.history = [];
-    }
-
-    return d;
-  }
-
-  function canTrain(p) {
-    const role = user()?.role || "HC";
-
-    if (role === "HC") return true;
-    if (role === "OC") {
-      return offense.includes(p.pos);
-    }
-    if (role === "DC") {
-      return defense.includes(p.pos);
-    }
-
-    return false;
-  }
-
   function options(p) {
     return focusByPosition[p.pos] ||
       ["Fundamentals","Strength","Conditioning"];
   }
 
   function assignment(pid) {
-    return state().assignments.find(
+    return sdDevState().assignments.find(
       a =>
         String(a.playerId) === String(pid) &&
         String(a.teamId) === String(team().id)
@@ -125,7 +93,7 @@
     );
   }
 
-  function rate(p) {
+  function rate(p, coach) {
     const traits = {
       Normal: 1,
       Impact: 1.20,
@@ -134,8 +102,6 @@
     };
 
     const trait = traits[p.dev] || 1;
-
-    const coach = user();
 
     const developer = Math.min(
       0.25,
@@ -156,30 +122,68 @@
       String(S.week);
   }
 
+  function teamAssignments(school) {
+    const roster = new Map(school.roster.map(player => [String(player.id), player]));
+    return sdDevState().assignments.flatMap(plan => {
+      const player = roster.get(String(plan.playerId));
+      return String(plan.teamId) === String(school.id) && player ? [{ plan, player }] : [];
+    });
+  }
+
+  function createPlan(school, player, automated) {
+    const plan = {
+      playerId: player.id,
+      teamId: school.id,
+      focus: options(player)[0],
+      progress: 0,
+      sessions: 0,
+      totalGained: 0,
+      assignedYear: S.year,
+      assignedWeek: S.week,
+      automated
+    };
+    sdDevState().assignments.push(plan);
+    return plan;
+  }
+
+  function compareTrainingCandidates(a, b) {
+    return (potential(b) - num(b.ovr)) - (potential(a) - num(a.ovr)) ||
+      num(a.yr) - num(b.yr) || num(b.ovr) - num(a.ovr);
+  }
+
+  function fillCoordinatorSlots(school) {
+    const plans = teamAssignments(school);
+    for (const unit of units) {
+      if (user().role === unit.role || !c(school[unit.slot])) continue;
+
+      const entries = plans.filter(({ player }) => trainingUnit(player) === unit);
+      const assigned = new Set(entries.map(({ player }) => player.id));
+      const available = school.roster.filter(player =>
+        unit.positions.includes(player.pos) && !assigned.has(player.id) && num(player.ovr) < potential(player)
+      ).sort(compareTrainingCandidates);
+
+      for (const player of available.slice(0, Math.max(0, TRAINING_SLOTS - entries.length))) {
+        createPlan(school, player, true);
+      }
+    }
+  }
+
   // The calendar runs training once after each simulated week.
   sdDevAdvanceWeek = function () {
-    const d = state();
+    const d = sdDevState();
     const t = team();
     const key = currentWeekKey();
 
     if (d.lastTrainingKey === key) return;
 
-    d.assignments = d.assignments.filter(
-      a =>
-        String(a.teamId) === String(t.id) &&
-        t.roster.some(
-          p => String(p.id) ===
-               String(a.playerId)
-        )
-    );
+    const keep = new Set(teamAssignments(t)
+      .filter(({ plan, player }) => !plan.automated || num(player.ovr) < potential(player))
+      .map(({ plan }) => plan));
+    d.assignments = d.assignments.filter(plan => String(plan.teamId) !== String(t.id) || keep.has(plan));
 
-    for (const a of d.assignments) {
-      const p = t.roster.find(
-        x => String(x.id) ===
-             String(a.playerId)
-      );
-
-      if (!p || !canTrain(p)) continue;
+    fillCoordinatorSlots(t);
+    for (const { plan: a, player: p } of teamAssignments(t)) {
+      const coach = a.automated || !sdCanDevelop(p) ? c(t[trainingUnit(p).slot]) : user();
 
       const ceiling = potential(p);
 
@@ -198,7 +202,7 @@
 
       const gain =
         base *
-        rate(p) *
+        rate(p, coach) *
         starterBonus *
         redshirtBonus;
 
@@ -261,63 +265,36 @@
 
   sdDevAssign = function (pid) {
     const t = team();
-    const p = t.roster.find(
-      x => String(x.id) === String(pid)
-    );
+    const p = t.roster.find(x => String(x.id) === String(pid));
+    if (!p || !sdCanDevelop(p)) return;
 
-    if (!p || !canTrain(p)) return;
-
-    const d = state();
+    const d = sdDevState();
     const existing = assignment(pid);
-
     if (existing) {
-      d.assignments = d.assignments.filter(
-        a => a !== existing
-      );
-      save();
-      render();
-      return;
+      d.assignments = d.assignments.filter(plan => plan !== existing);
+    } else {
+      if (num(p.ovr) >= potential(p)) return;
+      const unit = trainingUnit(p);
+      const active = teamAssignments(t).filter(({ player }) => trainingUnit(player) === unit);
+      if (active.length >= TRAINING_SLOTS) {
+        const replaceable = active.findLast(({ plan }) => plan.automated);
+        if (!replaceable) return alert(`All three ${unit.label.toLowerCase()} slots are full. Remove a plan first.`);
+        d.assignments = d.assignments.filter(plan => plan !== replaceable.plan);
+      }
+      createPlan(t, p, false);
     }
-
-    const active = d.assignments.filter(
-      a => String(a.teamId) === String(t.id)
-    );
-
-    if (active.length >= 3) {
-      alert(
-        "All three development slots are full."
-      );
-      return;
-    }
-
-    d.assignments.push({
-      playerId: p.id,
-      teamId: t.id,
-      focus: options(p)[0],
-      progress: 0,
-      sessions: 0,
-      totalGained: 0,
-      assignedYear: S.year,
-      assignedWeek: S.week
-    });
 
     save();
-    render();
   };
 
   sdDevFocus = function (pid, focus) {
-    const p = team().roster.find(
-      x => String(x.id) === String(pid)
-    );
-
+    const p = team().roster.find(x => String(x.id) === String(pid));
     const a = assignment(pid);
-
-    if (!p || !a || !canTrain(p)) return;
-    if (!options(p).includes(focus)) return;
+    if (!p || !a || !sdCanDevelop(p) || !options(p).includes(focus)) return;
 
     a.focus = focus;
+    a.automated = false;
     save();
-    render();
   };
 
   function playerCard(p) {
@@ -350,7 +327,7 @@
             : "Potential reached"}
         </p>
 
-        <button onclick="sdDevAssign('${safe(p.id)}')">
+        <button ${!a && room <= 0 ? 'disabled' : ''} onclick="sdDevAssign('${safe(p.id)}')">
           ${a ? "Remove Training" : "Train Player"}
         </button>
       </div>
@@ -378,6 +355,9 @@
           )
         );
 
+    const editable = sdCanDevelop(p);
+    const coordinator = c(t[trainingUnit(p).slot]);
+    const manager = a.automated || !editable ? coordinator?.name || 'AI coordinator' : 'You';
     const focuses = options(p).map(f => `
       <option
         value="${safe(f)}"
@@ -397,18 +377,13 @@
             </p>
           </div>
 
-          <button onclick="sdDevAssign('${safe(p.id)}')">
-            Remove
-          </button>
+          ${editable ? `<button onclick="sdDevAssign('${safe(p.id)}')">Remove</button>` : ''}
         </div>
 
-        <p><b>Training Focus</b></p>
-
-        <select onchange="
-          sdDevFocus('${safe(p.id)}', this.value)
-        ">
-          ${focuses}
-        </select>
+        <p class="muted">Managed by ${safe(manager)}</p>
+        ${editable ? `<label>Training focus
+          <select onchange="sdDevFocus('${safe(p.id)}', this.value)">${focuses}</select>
+        </label>` : `<p>Training focus · ${safe(a.focus)}</p>`}
 
         <div class="row" style="
           justify-content:space-between;
@@ -445,23 +420,10 @@
 
   function developmentScreen() {
     const t = team();
-    const d = state();
+    const d = sdDevState();
 
-    const active = d.assignments.filter(
-      a => String(a.teamId) === String(t.id) &&
-        t.roster.some(
-          p => String(p.id) ===
-               String(a.playerId)
-        )
-    );
-
-    const eligible = t.roster
-      .filter(canTrain)
-      .sort((a, b) =>
-        potential(b) - num(b.ovr) -
-        (potential(a) - num(a.ovr)) ||
-        num(b.ovr) - num(a.ovr)
-      );
+    const active = teamAssignments(t);
+    const eligible = t.roster.filter(sdCanDevelop).sort(compareTrainingCandidates);
 
     const history = d.history.filter(
       h =>
@@ -482,18 +444,11 @@
       <h2>Player Development Center</h2>
 
       <p class="muted">
-        Assign up to three players to
-        focused weekly development.
-        Training runs automatically when
-        you simulate regular-season and postseason weeks.
+        Offense and defense each have three slots. AI coordinators fill open slots on their side when you simulate a week.
+        Your selections take priority over AI plans.
       </p>
 
       <div class="grid">
-        <div class="card">
-          <small>Training Slots</small>
-          <h2>${active.length}/3</h2>
-        </div>
-
         <div class="card">
           <small>Players Improved</small>
           <h2>${improved}</h2>
@@ -505,14 +460,13 @@
         </div>
       </div>
 
-      <h3>Active Development Plans</h3>
-
-      ${active.length
-        ? active.map(a => activeCard(a, t)).join("")
-        : `<div class="card">
-             No active training plans.
-             Select players below.
-           </div>`}
+      ${units.map(unit => {
+        const plans = active.filter(({ player }) => trainingUnit(player) === unit);
+        return `<section>
+          <h3>${unit.label} · ${plans.length}/${TRAINING_SLOTS} slots</h3>
+          ${plans.length ? plans.map(({ plan }) => activeCard(plan, t)).join("") : '<p class="muted">No active plans.</p>'}
+        </section>`;
+      }).join("")}
 
       <details style="margin:16px 0;">
         <summary style="
