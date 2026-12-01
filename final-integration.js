@@ -311,15 +311,11 @@ function sdEvaluateAD(t,record,year){
     approval:ad.approval
   });
 
-  ad.expectation=Math.max(
-    3,
-    Math.min(
-      11,
-      Math.round(
-        (target*2+record.w)/3
-      )
-    )
-  );
+  const recent = t.history.slice(-3);
+  const average = recent.reduce((sum, season) => sum + season.w, 0) / recent.length;
+  const baseline = t.prestige * 1.6 + 1;
+  const nextTarget = Math.round(average * .7 + baseline * .3 + .5);
+  ad.expectation = Math.max(3, Math.min(11, target + Math.sign(nextTarget - target)));
 
   if(hc){
     hc.adApproval=ad.approval;
@@ -383,6 +379,7 @@ endSeason=function(){
             t.dc===x.id?'dc':null;
 
           if(key){
+            recordCoordinatorDeparture(x, t, null, null, 'retired');
             let replacement=coach(
               nm(),
               key.toUpperCase(),
@@ -418,6 +415,7 @@ carousel=function(){
       ad.approval>=20
     )continue;
 
+    recordCoordinatorDeparture(hc, t, null, null, 'dismissed');
     hc.retired=true;
     hc.retirementReason=
       'Dismissed by athletic director';
@@ -446,6 +444,7 @@ carousel=function(){
         previous?.dc===hire.id?'dc':null;
 
       if(key){
+        recordCoordinatorDeparture(hire, previous, t, 'HC');
         let replacement=coach(
           nm(),
           key.toUpperCase(),

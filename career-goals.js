@@ -248,33 +248,27 @@
 
     const prestige = safeNumber(t.prestige, 2);
 
-    const previous = t.history?.at(-1);
-
-    const previousWins =
-      previous?.w ??
-      (prestige >= 4 ? 8 : 5);
-
-    const winsTarget = Math.max(
-      4,
-      Math.min(
-        11,
-        Math.round(
-          (previousWins + prestige + 2) / 2
-        )
-      )
-    );
-
-    const topTarget =
-      prestige >= 5 ? 25 :
-      prestige >= 4 ? 40 :
-      prestige >= 3 ? 60 : 85;
+    const winsTarget = sdADState(t).expectation;
+    const previous = S.sdGoalSeasonStats?.[(S.year - 1) + ":" + t.id];
+    const baseRank = prestige >= 5 ? 25 : prestige >= 4 ? 40 : prestige >= 3 ? 60 : 85;
+    const rankTarget = prior => Number.isFinite(prior) && prior <= S.teams.length
+      ? Math.max(10, Math.min(S.teams.length, Math.round((prior * 2 + baseRank) / 3) - 4))
+      : baseRank;
+    const offenseRank = rankTarget(previous?.offenseRank);
+    const defenseRank = rankTarget(previous?.defenseRank);
+    const pointsFor = Number.isFinite(previous?.ppg)
+      ? Math.max(18, Math.min(42, Math.round(previous.ppg + 1)))
+      : prestige >= 4 ? 30 : 25;
+    const pointsAllowed = Number.isFinite(previous?.papg)
+      ? Math.max(15, Math.min(34, Math.round(previous.papg - 1)))
+      : prestige >= 4 ? 23 : 28;
 
     const offense = [
       objective(
         "scoringOffense",
-        "Finish Top " + topTarget +
+        "Finish Top " + offenseRank +
         " in National Scoring Offense",
-        topTarget,
+        offenseRank,
         150,
         "rank"
       ),
@@ -282,9 +276,9 @@
       objective(
         "offensivePPG",
         "Average at Least " +
-        (prestige >= 4 ? 30 : 25) +
+        pointsFor +
         " Points Per Game",
-        prestige >= 4 ? 30 : 25,
+        pointsFor,
         120
       ),
 
@@ -307,9 +301,9 @@
     const defense = [
       objective(
         "scoringDefense",
-        "Finish Top " + topTarget +
+        "Finish Top " + defenseRank +
         " in National Scoring Defense",
-        topTarget,
+        defenseRank,
         150,
         "rank"
       ),
@@ -317,9 +311,9 @@
       objective(
         "defensivePPG",
         "Allow No More Than " +
-        (prestige >= 4 ? 23 : 28) +
+        pointsAllowed +
         " Points Per Game",
-        prestige >= 4 ? 23 : 28,
+        pointsAllowed,
         120,
         "max"
       ),
@@ -349,12 +343,9 @@
         120
       ),
 
-      objective(
-        "rivalry",
-        "Win a Rivalry Game",
-        1,
-        100
-      )
+      ...(S.games.some(game => game.rivalry && (game.a === t.id || game.b === t.id))
+        ? [objective("rivalry", "Win a Rivalry Game", 1, 100)]
+        : [])
     ];
 
     if (x.role === "OC") {
@@ -391,71 +382,35 @@
     ];
   }
 
-  function milestoneTemplates(prestige) {
-    if (prestige <= 1) {
-      return [
-        ["bowlAppearance",
-         "Reach a Bowl Game Within 3 Years",
-         3, 260],
-
-        ["eightWins",
-         "Win 8 Games in a Season Within 4 Years",
-         4, 300]
-      ];
+  function milestoneTemplates(x, t) {
+    if (x.role === "OC" || x.role === "DC") {
+      const offense = x.role === "OC";
+      const goal = annualGoals(x).find(item => item.id === (offense ? "scoringOffense" : "scoringDefense"));
+      const target = Math.max(5, goal.target - 10);
+      return [[offense ? "offenseMilestone" : "defenseMilestone",
+        "Finish in the national top " + target + " in scoring " + (offense ? "offense" : "defense"),
+        3, 420, target]];
     }
 
-    if (prestige === 2) {
-      return [
-        ["bowlWin",
-         "Win a Bowl Game Within 3 Years",
-         3, 320],
-
-        ["eightWins",
-         "Win 8 Games in a Season Within 3 Years",
-         3, 260]
-      ];
-    }
-
-    if (prestige === 3) {
-      return [
-        ["conferenceTitle",
-         "Win a Conference Championship " +
-         "Within 3 Years",
-         3, 420],
-
-        ["tenWins",
-         "Win 10 Games in a Season " +
-         "Within 4 Years",
-         4, 350]
-      ];
-    }
-
-    if (prestige === 4) {
-      return [
-        ["conferenceTitle",
-         "Win a Conference Championship " +
-         "Within 3 Years",
-         3, 450],
-
-        ["playoffWin",
-         "Win a CFP Game Within 4 Years",
-         4, 550]
-      ];
-    }
-
+    const recent = (S.seasonHistory || []).slice(-3);
+    const reachedPlayoff = recent.some(season => season.field.includes(t.name));
+    const wonConference = recent.some(season => season.conferenceChampions.some(result => result.team === t.name));
+    if (reachedPlayoff) return [
+      ["playoffWin", "Win a CFP game", 3, 500],
+      ["nationalTitle", "Win a national championship", 4, 1000]
+    ];
+    if (wonConference || t.prestige >= 4) return [
+      ["conferenceTitle", "Win a conference championship", 3, 420],
+      ["playoffAppearance", "Reach the College Football Playoff", 4, 500]
+    ];
     return [
-      ["playoffWin",
-       "Win a CFP Game Within 2 Years",
-       2, 500],
-
-      ["nationalTitle",
-       "Win the National Championship " +
-       "Within 4 Years",
-       4, 1000]
+      [t.prestige === 1 ? "bowlAppearance" : "bowlWin",
+        t.prestige === 1 ? "Reach a bowl game" : "Win a bowl game", 3, 300],
+      ["eightWins", "Win eight games in a season", 4, 300]
     ];
   }
 
-  function milestoneState(x) {
+  function milestoneState(x, year = S.year) {
     const t = schoolFor(x);
 
     if (!t) return null;
@@ -475,23 +430,28 @@
 
     if (
       current.teamId !== t.id ||
-      current.role !== x.role
+      current.role !== x.role ||
+      (x.role !== "HC" && current.version !== 2) ||
+      (current.startedYear < year && current.goals?.every(goal =>
+        (goal.completed || goal.failed) && (goal.completedYear ?? goal.deadline) < year))
     ) {
-      const templates =
-        milestoneTemplates(
-          safeNumber(t.prestige, 2)
-        );
+      const templates = milestoneTemplates(x, t);
 
+      if (current.goals?.length) {
+        (x.sdMilestoneHistory ||= []).push(current);
+      }
       x.sdMilestones = {
+        version: 2,
         teamId: t.id,
         role: x.role,
         startedYear: S.year,
         goals: templates.map(
-          ([id,label,years,xp]) => ({
+          ([id,label,years,xp,target]) => ({
             id,
             label,
             years,
             xp,
+            target,
             deadline: S.year + years - 1,
             completed: false,
             failed: false,
@@ -508,12 +468,15 @@
     if (
       !x.goals ||
       x.goals.year !== S.year ||
+      (x.goals.teamId != null && (x.goals.teamId !== x.teamId || x.goals.role !== x.role)) ||
       !Array.isArray(x.goals.goals) ||
       x.goals.version !== 2
     ) {
       x.goals = {
         version: 2,
         year: S.year,
+        teamId: x.teamId,
+        role: x.role,
         awarded: [],
         goals: annualGoals(x),
         results: []
@@ -679,6 +642,13 @@
       .find(r => r.team === t.name);
 
     switch (goal.id) {
+      case "offenseMilestone":
+      case "defenseMilestone": {
+        const ranks = S.sdGoalSeasonStats?.[year + ":" + t.id];
+        return (ranks?.[goal.id === "offenseMilestone" ? "offenseRank" : "defenseRank"] ?? 999) <= goal.target;
+      }
+      case "playoffAppearance":
+        return !!history?.field.includes(t.name);
       case "bowlAppearance":
         return (
           stats.bowlWins > 0 ||
@@ -714,7 +684,7 @@
   }
 
   function checkMilestones(x, year) {
-    const state = milestoneState(x);
+    const state = milestoneState(x, year);
 
     if (!state) return;
 
@@ -811,7 +781,7 @@
 
     if (!state) return "";
 
-    return state.goals.map(g => {
+    const active = state.goals.map(g => {
       const yearsRemaining = Math.max(
         0,
         g.deadline - S.year + 1
@@ -843,6 +813,15 @@
         </div>
       `;
     }).join("");
+    const history = x.sdMilestoneHistory || [];
+    return active + (history.length ? `<details>
+      <summary>Past AD milestones</summary>
+      ${history.slice().reverse().map(cycle => `
+        <p><b>${cycle.startedYear} · ${esc(S.teams[cycle.teamId]?.name || "Previous school")}</b></p>
+        <ul>${cycle.goals.map(goal => `<li>${esc(goal.label)} ·
+          ${goal.completed ? "Completed" : goal.failed ? "Missed" : "Closed"}</li>`).join("")}</ul>
+      `).join("")}
+    </details>` : "");
   }
 
   function panel() {

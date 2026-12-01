@@ -285,6 +285,7 @@
 
     if (opponent) {
       const result = matchup(t, opponent);
+      const reunion = formerCoordinatorMatchup(game);
 
       const home =
         String(game.a) === String(t.id);
@@ -292,6 +293,7 @@
       matchupHTML = `
         <div class="card">
           <h3>Next Opponent</h3>
+          ${reunion ? `<p class="gold">Coaching Tree Matchup · Former coordinator ${escText(reunion.staff.name)}</p>` : ''}
 
           <p class="muted">
             Week ${escText(game.week)}

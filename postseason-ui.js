@@ -282,6 +282,7 @@
     const results = new Map(S.postseason.filter(game => game.year === S.year)
       .map(game => [game.id, game]));
     const next = active && upcomingPostseasonGame(school.id);
+    const reunion = formerCoordinatorMatchup(next);
     const currentReport = active && collect(S.year, school.id, school.name);
     const eliminated = currentReport && currentReport.games.some(game =>
       game.stage.startsWith('CFP') && !game.win
@@ -298,6 +299,7 @@
             ? html(S.teams[next.a === school.id ? next.b : next.a].name) + ' · ' +
               stageName(next.phase) + ' · Week ' + next.week
             : 'No game currently scheduled for your school.'}</p>
+          ${reunion ? `<p class="gold">Coaching Tree Matchup · Former coordinator ${html(reunion.staff.name)}</p>` : ''}
           ${state.stage === 'conference' ? '<p>CFP selection and bowl assignments follow the conference championships.</p>' : ''}
           ${state.stage === 'firstRound' && state.field.slice(0, 4).includes(school.id)
             ? '<p>Your school has a first-round bye.</p>' : ''}
