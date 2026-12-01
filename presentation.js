@@ -2,10 +2,6 @@
 const oldRender=render;
 render=function(){
   oldRender();
-  if(tab==='Hall of Fame'){
-    let p=document.querySelector('#main .muted');
-    if(p)p.textContent='Historical coach records are provisional unless explicitly verified. Missing pre-2026 bowl, conference, recruiting and playoff records are unverified; the current scoring engine treats these as zero, so historical legacy totals are not yet fair comparisons. Simulated records accumulate separately.';
-  }
   if(tab==='Office'){
     let a=audit();
     document.getElementById('main').insertAdjacentHTML('beforeend',`<div class="card"><b>Simulation Integrity</b><p>${a.schools} schools · ${a.realHeadCoaches} real-name HC seeds · ${a.seasons} completed seasons · ${a.passed?'PASS':'CHECK ISSUES'}</p><button onclick="runAudit()">Run Audit</button></div>`);
@@ -76,16 +72,6 @@ function makeCustomPlayer(){
   }
   save();
   alert(name+' added to '+team().name);
-}
-
-const beforeRenderV7=render;
-render=function(){
-  beforeRenderV7();
-  let el=document.getElementById('main');
-  if(tab==='Hall of Fame'){
-    let h=el.querySelector('h2');
-    if(h)h.insertAdjacentHTML('afterend','<p class="muted">Simulated head coaches retire after 35 completed seasons. Historical careers are preserved without retroactively shortening them. Missing historical statistics remain unverified.</p>');
-  }
 }
 
 function arcadeSettings(){

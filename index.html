@@ -19,7 +19,7 @@
 
   <link
     rel="stylesheet"
-    href="./style.css?v=2.2.3"
+    href="./style.css?v=2.2.4"
   >
 </head>
 
@@ -48,7 +48,10 @@
     <small id="sd-save-status" role="status">Initializing storage...</small>
   </header>
 
-<nav id="nav" onclick="if(event.target.closest('button')) window.scrollTo(0,0)"></nav>
+<nav id="nav" aria-label="Main navigation">
+  <label for="screen-menu">Go to</label>
+  <select id="screen-menu" aria-label="Game screen" onchange="openDynastyScreen(this.value)"></select>
+</nav>
 <main id="main"></main>
 
 <dialog id="modal"></dialog>
@@ -56,16 +59,16 @@
 
   <!-- Base game data and simulation -->
 
-  <script src="./data.js"></script>
-  <script src="./core.js?v=2.2.3"></script>
+  <script src="./data.js?v=2.2.4"></script>
+  <script src="./core.js?v=2.2.4"></script>
   <script src="./coaches.js"></script>
   <script src="./rivalries.js"></script>
-  <script src="./simulation.js?v=2.2.2"></script>
+  <script src="./simulation.js?v=2.2.4"></script>
 
   <!-- Game interface -->
 
-  <script src="./presentation.js?v=2.2.3"></script>
-  <script src="./depth.js?v=2.2.2"></script>
+  <script src="./presentation.js?v=2.2.4"></script>
+  <script src="./depth.js?v=2.2.4"></script>
   <script src="./needs.js"></script>
 
   <!-- Coaching systems -->
@@ -80,11 +83,11 @@
 
   <!-- New coaching career system -->
  <script src="./career-mode.js?v=2.2.3"></script>
-<script src="./development-fix.js?v=2"></script>
+<script src="./development-fix.js?v=2.2.4"></script>
 <script src="./player-development-v2.js?v=2.1"></script>
-<script src="./postseason-ui.js?v=2.2.3"></script>
-<script src="./clean-ui.js?v=1"></script>
-<script src="./office-upgrade.js?v=2.2.3"></script>
+<script src="./postseason-ui.js?v=2.2.4"></script>
+<script src="./clean-ui.js?v=2.2.4"></script>
+<script src="./office-upgrade.js?v=2.2.4"></script>
 <script src="./gameweek-hq.js?v=2.2.3"></script>
 <script src="./coach-progression.js?v=1"></script>  
 <script src="./career-realism.js?v=2.2"></script>
@@ -92,8 +95,11 @@
 <script src="./hidden-gems.js?v=2.2"></script>
 <script src="./coaching-tree.js?v=2.2.2"></script>
 <script src="./key-calls.js?v=2.2.2"></script>
+<script src="./hall-of-fame.js?v=2.2.4"></script>
+<script src="./recruiting-results.js?v=2.2.4"></script>
+<script src="./program-history.js?v=2.2.4"></script>
   <!-- Startup must always load last -->
-<script src="./startup.js?v=2.2.3"></script>
+<script src="./startup.js?v=2.2.4"></script>
 
 </body>
 </html>

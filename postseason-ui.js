@@ -340,54 +340,6 @@
     `;
   }
 
-  /*
-   Remove visible Audit controls.
-   Diagnostic functions remain available.
-  */
-
-  function cleanAuditControls() {
-    const header =
-      document.querySelector('header');
-
-    if (header) {
-      header.querySelectorAll(
-        'button'
-      ).forEach(button => {
-        if (
-          /^audit$/i.test(
-            button.textContent.trim()
-          ) ||
-          /runAudit\s*\(/.test(
-            button.getAttribute('onclick') || ''
-          )
-        ) {
-          button.remove();
-        }
-      });
-    }
-
-    const navEl =
-      document.getElementById('nav');
-
-    if (navEl) {
-      navEl.querySelectorAll(
-        'button'
-      ).forEach(button => {
-        if (
-          /audit/i.test(
-            button.textContent.trim()
-          )
-        ) {
-          button.remove();
-        }
-      });
-    }
-  }
-
-  /*
-   Add postseason screen to navigation.
-  */
-
   const previousRender = render;
 
   render = function () {
@@ -396,46 +348,10 @@
       arguments
     );
 
-    if (!S) return result;
-
-    cleanAuditControls();
-
-    const navEl =
-      document.getElementById('nav');
-
-    const main =
-      document.getElementById('main');
-
-    if (!main) return result;
-
-    if (
-      navEl &&
-      !Array.from(
-        navEl.querySelectorAll('button')
-      ).some(
-        b =>
-          b.textContent.trim() ===
-          'My Postseason'
-      )
-    ) {
-      const button =
-        document.createElement('button');
-
-      button.textContent = 'My Postseason';
-
-      if (tab === 'My Postseason') {
-        button.className = 'active';
-      }
-
-      button.onclick = () => {
-        tab = 'My Postseason';
-        render();
-      };
-
-      navEl.appendChild(button);
+    if (S && tab === 'My Postseason') {
+      const main = document.getElementById('main');
+      if (main) main.innerHTML = allReportsMarkup();
     }
-
-    if (tab === 'My Postseason') main.innerHTML = allReportsMarkup();
 
     return result;
   };

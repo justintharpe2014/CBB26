@@ -202,10 +202,10 @@ Troy|Gerad Parker|15|22|3|3|Adam Austin|Dontae Wright
 });
 
 const legends = [
-  ['Nick Saban', 297, 71, 7],
-  ['Bear Bryant', 323, 85, 6],
-  ['Bobby Bowden', 357, 124, 2],
-  ['Tom Osborne', 255, 49, 3]
+  ['Nick Saban', 297, 71, 7, 28],
+  ['Bear Bryant', 323, 85, 6, 38],
+  ['Bobby Bowden', 357, 124, 2, 40],
+  ['Tom Osborne', 255, 49, 3, 25]
 ];
 
 const first = 'James Marcus Tyler Devin Jordan Cameron Malik Jayden Austin Trey Brandon Isaiah Darius Caleb Ethan Cole Dylan Jalen Mason Trevor Andre Bryce Keon Micah'.split(' ');

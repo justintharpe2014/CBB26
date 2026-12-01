@@ -13,11 +13,10 @@
 
   function cleanInterface() {
     const header = document.querySelector("header");
-    const nav = document.getElementById("nav");
     const main = document.getElementById("main");
 
     // Remove Audit and diagnostic buttons.
-    for (const area of [header, nav, main]) {
+    for (const area of [header, main]) {
       if (!area) continue;
 
       area.querySelectorAll("button").forEach(button => {
@@ -62,14 +61,6 @@
 
   render = function () {
     const result = previousRender.apply(this, arguments);
-    cleanInterface();
-    return result;
-  };
-
-  const previousNav = nav;
-
-  nav = function () {
-    const result = previousNav.apply(this, arguments);
     cleanInterface();
     return result;
   };
