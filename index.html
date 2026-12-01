@@ -19,7 +19,7 @@
 
   <link
     rel="stylesheet"
-    href="./style.css"
+    href="./style.css?v=2.2.3"
   >
 </head>
 
@@ -34,36 +34,21 @@
       </small>
     </div>
 
-
-      <button onclick="save()">
-        Save
-      </button>
-
-      <button onclick="exportSave()">
-        Export
-      </button>
-
-      <button onclick="
-        document.getElementById('upload').click()
-      ">
-        Import
-      </button>
-
-      <input
-        hidden
-        id="upload"
-        type="file"
-        accept=".json"
-        onchange="importSave(this)"
-      >
-
-      <button onclick="startNewDynasty()">
-        New Dynasty
-      </button>
-    </div>
+    <details id="sd-save-controls" class="career-menu">
+      <summary>Career &amp; Saves</summary>
+      <div class="career-menu-actions" onclick="if(event.target.matches('button'))this.parentElement.open=false">
+        <button onclick="sdSaveCareer()">Save Career</button>
+        <button onclick="sdLoadCareer()">Load Career</button>
+        <button onclick="sdExportCareer()">Export Backup</button>
+        <button onclick="document.getElementById('sd-import-file').click()">Import Backup</button>
+        <button onclick="startNewDynasty()">New Dynasty</button>
+        <input hidden id="sd-import-file" type="file" accept=".json,application/json" onchange="sdImportCareer(this)">
+      </div>
+    </details>
+    <small id="sd-save-status" role="status">Initializing storage...</small>
   </header>
 
-<nav id="nav"></nav>
+<nav id="nav" onclick="if(event.target.closest('button')) window.scrollTo(0,0)"></nav>
 <main id="main"></main>
 
 <dialog id="modal"></dialog>
@@ -72,21 +57,21 @@
   <!-- Base game data and simulation -->
 
   <script src="./data.js"></script>
-  <script src="./core.js?v=2.2.2"></script>
+  <script src="./core.js?v=2.2.3"></script>
   <script src="./coaches.js"></script>
   <script src="./rivalries.js"></script>
   <script src="./simulation.js?v=2.2.2"></script>
 
   <!-- Game interface -->
 
-  <script src="./presentation.js?v=2.1"></script>
+  <script src="./presentation.js?v=2.2.3"></script>
   <script src="./depth.js?v=2.2.2"></script>
   <script src="./needs.js"></script>
 
   <!-- Coaching systems -->
 
   <script src="./abilities.js"></script>
-  <script src="./career-goals.js?v=2.2.2"></script>
+  <script src="./career-goals.js?v=2.2.3"></script>
   <script src="./final-integration.js?v=2.2.2"></script>
 
   <!-- Diagnostics -->
@@ -94,13 +79,13 @@
   <script src="./performance-and-tiers.js?v=2.1"></script>
 
   <!-- New coaching career system -->
- <script src="./career-mode.js?v=2.2.2"></script>
+ <script src="./career-mode.js?v=2.2.3"></script>
 <script src="./development-fix.js?v=2"></script>
 <script src="./player-development-v2.js?v=2.1"></script>
-<script src="./postseason-ui.js?v=2.2.2"></script>
+<script src="./postseason-ui.js?v=2.2.3"></script>
 <script src="./clean-ui.js?v=1"></script>
-<script src="./office-upgrade.js?v=2.1"></script>
-<script src="./gameweek-hq.js?v=2.2.2"></script>
+<script src="./office-upgrade.js?v=2.2.3"></script>
+<script src="./gameweek-hq.js?v=2.2.3"></script>
 <script src="./coach-progression.js?v=1"></script>  
 <script src="./career-realism.js?v=2.2"></script>
 <!-- <script src="./recruiting-access.js?v=1"></script> -->
@@ -108,7 +93,7 @@
 <script src="./coaching-tree.js?v=2.2.2"></script>
 <script src="./key-calls.js?v=2.2.2"></script>
   <!-- Startup must always load last -->
-<script src="./startup.js?v=2.2.2"></script>
+<script src="./startup.js?v=2.2.3"></script>
 
 </body>
 </html>

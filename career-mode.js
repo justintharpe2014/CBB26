@@ -965,57 +965,6 @@ render=function(){
 
   if(!main)return;
 
-  if(tab==="Office"){
-    const coordinator=
-      u.coordinatorRecord;
-
-    const hc=u.headCoachRecord;
-
-    const careerRecord=u.role==="HC"
-      ?`${hc.wins}-${hc.losses}`
-      :`${coordinator.wins}-${coordinator.losses}`;
-
-    main.insertAdjacentHTML(
-      "afterbegin",
-      `
-      <div class="card">
-        <h2>${esc(roleLabel(u.role))}</h2>
-
-        <p>
-          ${esc(u.name)} ·
-          ${esc(team().name)}
-        </p>
-
-        <p class="gold">
-          ${esc(u.scheme)}
-        </p>
-
-        <div class="grid">
-          ${box("Coaching Record",careerRecord)}
-          ${box(
-            "Coordinator W-L",
-            coordinator.wins+"-"+coordinator.losses
-          )}
-          ${box(
-            "Head Coach W-L",
-            hc.wins+"-"+hc.losses
-          )}
-        </div>
-
-        <div class="row">
-          <button onclick="sdGamePlan()">
-            Game Plan
-          </button>
-
-          <button onclick="sdCareerSetup()">
-            New Coaching Career
-          </button>
-        </div>
-      </div>
-      `
-    );
-  }
-
   if(tab==="Recruiting" && u.role!=="HC"){
     const notice=document.createElement(
       "div"

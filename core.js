@@ -223,7 +223,7 @@ function offseasonAdvanceCard(offseason) {
   </div>`;
 }
 
-function seasonAdvanceCard() {
+function seasonAdvanceCard(matchup = '') {
   if (S.ended) return '<div class="card"><h3>Coaching Career Complete</h3></div>';
   const offseason = currentOffseason();
   if (offseason?.portalWeek) {
@@ -234,14 +234,14 @@ function seasonAdvanceCard() {
   const stage = S.week > 12 ? postseasonStage() : null;
   const title = stage?.label || 'Regular Season Week ' + S.week;
   const action = stage?.action || 'Simulate Week';
-  return `<div class="card row"><h3>${title}</h3><button onclick="advance(${S.year}, ${S.week}, null)">${action}</button></div>`;
+  return `<div class="card row office-next"><div><h3>${title}</h3>${matchup}</div><button onclick="advance(${S.year}, ${S.week}, null)">${action}</button></div>`;
 }
 
 function level(){let u=user();while(u.xp>=u.level*125){u.xp-=u.level*125;u.level++;u.points+=2;addNews(`Coach reached level ${u.level}: +2 skill points`)}}
 function carousel(){S.jobs=[];for(let t of S.teams){let hc=c(t.coach);if(hc.id===S.user)continue;let last=t.history.at(-1);if(last&&last.w<5&&Math.random()<.22){hc.retired=true;let available=S.coaches.filter(x=>!x.retired&&x.role!=='HC'&&x.id!==S.user).sort((a,b)=>b.skill-a.skill);let hire=available[0];if(hire){let former=S.teams.find(z=>z.oc===hire.id||z.dc===hire.id);if(former){if(former.oc===hire.id)former.oc=coach(nm(),'OC',former.id).id;else former.dc=coach(nm(),'DC',former.id).id;S.coaches.push(...[former.oc,former.dc].filter(id=>!S.coaches.some(z=>z.id===id)).map(id=>({id,name:nm(),role:'OC',teamId:former.id,skill:60,recruit:60,develop:60,career:{wins:0,losses:0,conferenceWins:0,conferenceTitles:0,bowlWins:0,playoffWins:0,titles:0,top5:0,no1:0,fiveStars:0},skills:{Recruiter:0,Developer:0,Tactician:0,CEO:0}})))}hire.role='HC';hire.teamId=t.id;t.coach=hire.id}}if(t.prestige>team().prestige&&Math.random()<.05+Math.max(0,team().history.at(-1)?.w-8)*.03)S.jobs.push(t.id)}S.jobs=[...new Set(S.jobs)]}
 function acceptJob(i){let u=user(),old=team();let replacement=coach(nm(),'HC',old.id);old.coach=replacement.id;S.coaches.push(replacement);u.teamId=i;S.teams[i].coach=u.id;S.jobs=[];addNews(`You accepted the head coaching job at ${team().name}`);save()}
 function upgrade(k){let u=user();if(u.points<1||u.skills[k]>=5)return;u.points--;u.skills[k]++;save()}
-function nav(){let tabs=['Office','Recruiting','Roster','Staff','Skills','Schedule','Schools','Hall of Fame','Carousel','Coaching Tree','History'];document.getElementById('nav').innerHTML=tabs.map(x=>`<button class="${tab===x?'active':''}" onclick="tab='${x}';render()">${x}</button>`).join('')}
+function nav(){let tabs=['Office','Rankings','Recruiting','Roster','Staff','Skills','Schedule','Schools','Hall of Fame','Carousel','Coaching Tree','History'];document.getElementById('nav').innerHTML=tabs.map(x=>`<button class="${tab===x?'active':''}" onclick="tab='${x}';render()">${x}</button>`).join('')}
 let showUninterestedRecruits = false;
 
 function recruitingBoardResults(school) {
@@ -304,7 +304,8 @@ function recruitingBoard(school) {
     <div id="recruiting-board-results">${recruitingBoardResults(school)}</div>`;
 }
 
-function render(){nav();let t=team(),u=user();document.getElementById('sub').textContent=`${t.name} · ${S.year} ${S.ended ? "Career Complete" : S.week <= 12 ? "Week " + S.week : postseasonStage().label} · ${t.wins}-${t.losses} · Autosaved`;let h='';if(tab==='Office')h=`<h2>Head Coach's Office</h2><div class="grid">${box('Program',t.name+' · '+t.conf)+box('Program Reputation',programReputation(t).toFixed(1)+' / 100 · '+t.prestige+'★')}${box('Record',t.wins+'-'+t.losses)}${box('Coach Level',u.level)}${box('Legacy Points',scoreCoach(u))}${box('Recruiting Hours',S.hours)}${box('Commitments',S.recruits.filter(r=>r.committed===t.id).length)}</div>${seasonAdvanceCard()}<h3>Coach's Inbox</h3>${S.news.slice(0,16).map(x=>`<div class="card">${esc(x)}</div>`).join('')}`;
+function render(){nav();let t=team(),u=user();document.getElementById('sub').textContent=`${t.name} · ${S.year} ${S.ended ? "Career Complete" : S.week <= 12 ? "Week " + S.week : postseasonStage().label} · ${t.wins}-${t.losses} · Autosaved`;let h='';if(tab==='Office')h=officeDashboard(t,u);
+if(tab==='Rankings')h=officeRankingsPage(t);
 if(tab==='Recruiting')h=recruitingBoard(t);
 if(tab==='Roster')h=`<h2>${esc(t.name)} · ${t.roster.length} Players</h2><div class="grid">${[...t.roster].sort((a,b)=>b.ovr-a.ovr).map(p=>`<div class="card row"><div class="avatar">${p.pos}</div><div style="flex:1"><b>${esc(p.name)}</b><br><small>${p.pos} · Year ${p.yr} · ${p.dev}</small><br><small>${p.origin?`${p.origin.stars}★ · Original national #${p.origin.rank}`:'Generated roster player'}</small></div><b>${p.ovr} OVR</b></div>`).join('')}</div>`;
 if(tab==='Staff')h=`<h2>Coaching Staff</h2><div class="grid">${['coach','oc','dc'].map(role=>{let x=c(t[role]);return `<div class="card"><h3>${role.toUpperCase()} · ${esc(x.name)}</h3><p>${x.skill} Overall · ${esc(x.scheme)}</p><p>Recruiting ${x.recruit} · Development ${x.develop} · Pipeline ${x.pipeline}</p><p>Contract ${x.contract} years · Career ${x.career.wins}-${x.career.losses}</p><small>${x.realName?'Real-name 2026 seed; historical record not imported':'Fictional/generated staff'}</small></div>`}).join('')}</div><p class="muted">Assign your OC/DC to recruits from individual recruiting cards. Staff hiring is driven by the offseason carousel in this build.</p>`;

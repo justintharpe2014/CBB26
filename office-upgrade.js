@@ -1,306 +1,222 @@
+/* Office and weekly rankings, derived from saved game results. */
 
-/*
- SATURDAY DYNASTY
- Office Upgrade v1
+const OFFICE_RANKINGS = {
+  poll: 'National Top 25',
+  offense: 'Scoring offense',
+  defense: 'Scoring defense'
+};
+let officeRankingView = 'poll';
 
- - Collapsible Coach's Inbox
- - Latest game result on Office tab
- - Season game-by-game results
- - Clear wins and losses
- - No changes to simulation or saves
+function officeSeasonGames() {
+  return [...S.games, ...S.postseason.filter(game => game.year === S.year)]
+    .filter(game => game.played && Number.isFinite(game.sa) && Number.isFinite(game.sb));
+}
 
- Load after clean-ui.js and
- before startup.js.
-*/
-
-(function () {
-  "use strict";
-
-  const escapeText = value =>
-    String(value ?? "").replace(/[&<>"']/g, char => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;"
-    }[char]));
-
-  let inboxOpen = false;
-
-  function gameData(g, t) {
-    if (!g || !g.played) return null;
-
-    const isHome = String(g.a) === String(t.id);
-    const opponentId = isHome ? g.b : g.a;
-    const opponent = S.teams.find(
-      x => String(x.id) === String(opponentId)
-    );
-
-    const ours = Number(isHome ? g.sa : g.sb);
-    const theirs = Number(isHome ? g.sb : g.sa);
-
-    if (!Number.isFinite(ours) ||
-        !Number.isFinite(theirs)) {
-      return null;
-    }
-
-    return {
-      week: g.week,
-      opponent: opponent?.name || "Unknown",
-      ours,
-      theirs,
-      won: ours > theirs,
-      stage: g.phase === "conference" ? "Conference Championship" : g.phase !== "regular" ? g.phase : "",
-      conference: !!g.conference
-    };
+function weeklyRankingHistory(games = officeSeasonGames()) {
+  const totals = new Map(S.teams.map(school => [school.id, {
+    school, wins: 0, losses: 0, pf: 0, pa: 0
+  }]));
+  const weeks = new Map();
+  for (const game of games) {
+    if (!weeks.has(game.week)) weeks.set(game.week, []);
+    weeks.get(game.week).push(game);
   }
 
-  function gameRow(g, latest) {
-    const result = g.won ? "W" : "L";
-    const color = g.won ? "#45c987" : "#f27b7b";
-
-    return `
-      <div class="card" style="
-        margin-bottom:8px;
-        ${latest ? "border:1px solid " + color + ";" : ""}
-      ">
-        <div class="row" style="
-          align-items:center;
-          gap:12px;
-        ">
-          <div style="
-            min-width:32px;
-            font-weight:900;
-            font-size:20px;
-            color:${color};
-          ">${result}</div>
-
-          <div style="flex:1;min-width:0;">
-            <b>${escapeText(g.opponent)}</b>
-            <div class="muted" style="font-size:12px;">
-              ${g.stage
-                ? escapeText(g.stage)
-                : "Week " + escapeText(g.week) + (g.conference ? " · Conference" : "")}
-            </div>
-          </div>
-
-          <b style="
-            white-space:nowrap;
-            font-size:18px;
-            color:${color};
-          ">
-            ${g.ours}–${g.theirs}
-          </b>
-        </div>
-      </div>
-    `;
-  }
-
-  function buildResults(t) {
-    const games = [
-      ...S.games,
-      ...S.postseason.filter(game => game.year === S.year)
-    ];
-
-    const completed = games
-      .filter(game => String(game.a) === String(t.id) || String(game.b) === String(t.id))
-      .map(g => gameData(g, t))
-      .filter(Boolean)
-      .sort((a, b) => Number(a.week) - Number(b.week));
-
-    if (!completed.length) {
-      return `
-        <section id="sd-office-results">
-          <h3>Game Results</h3>
-          <div class="card">
-            No games played yet.
-            Your results will appear here
-            after you simulate Week 1.
-          </div>
-        </section>
-      `;
+  return [...weeks].sort(([a], [b]) => a - b).map(([week, fixtures]) => {
+    for (const game of fixtures) {
+      for (const [id, pf, pa] of [[game.a, game.sa, game.sb], [game.b, game.sb, game.sa]]) {
+        const row = totals.get(id);
+        row.pf += pf;
+        row.pa += pa;
+        row.wins += Number(pf > pa);
+        row.losses += Number(pf < pa);
+      }
     }
 
-    const latest = completed[completed.length - 1];
-    const wins = completed.filter(g => g.won).length;
-    const losses = completed.length - wins;
-
-    return `
-      <section id="sd-office-results">
-        <h3>Latest Game</h3>
-
-        ${gameRow(latest, true)}
-
-        <details style="margin:12px 0;">
-          <summary style="
-            cursor:pointer;
-            padding:14px;
-            border:1px solid #555;
-            border-radius:10px;
-            font-weight:bold;
-          ">
-            Full Season Results
-            (${wins}-${losses})
-          </summary>
-
-          <div style="padding-top:10px;">
-            ${completed.slice().reverse()
-              .map(g => gameRow(g, false))
-              .join("")}
-          </div>
-        </details>
-      </section>
-    `;
-  }
-
-  function upgradeInbox(main) {
-    const heading = Array.from(
-      main.querySelectorAll("h3")
-    ).find(el =>
-      el.textContent.trim() === "Coach's Inbox"
-    );
-
-    if (!heading) return;
-
-    const messages = Array.isArray(S.news)
-      ? S.news.slice(0, 16)
-      : [];
-
-    /*
-      The original Office renderer puts
-      each inbox message in a card
-      immediately after the heading.
-    */
-
-    const oldCards = [];
-    let node = heading.nextElementSibling;
-
-    while (
-      node &&
-      node.classList.contains("card") &&
-      oldCards.length < messages.length
-    ) {
-      const next = node.nextElementSibling;
-      oldCards.push(node);
-      node = next;
-    }
-
-    const wrapper = document.createElement("div");
-    wrapper.id = "sd-office-inbox";
-
-    const details = document.createElement("details");
-    details.open = inboxOpen;
-
-    details.style.margin = "16px 0";
-
-    const summary = document.createElement("summary");
-    summary.style.cssText = `
-      cursor:pointer;
-      padding:14px;
-      border:1px solid #555;
-      border-radius:10px;
-      font-weight:bold;
-    `;
-
-    summary.textContent =
-      "Coach's Inbox (" + messages.length + " messages)";
-
-    details.appendChild(summary);
-
-    const contents = document.createElement("div");
-    contents.style.paddingTop = "10px";
-
-    if (oldCards.length) {
-      oldCards.forEach(card =>
-        contents.appendChild(card)
-      );
-    } else {
-      messages.forEach(message => {
-        const card = document.createElement("div");
-        card.className = "card";
-        card.textContent = message;
-        contents.appendChild(card);
+    const eligible = [...totals.values()].filter(row => row.wins + row.losses)
+      .map(row => {
+        const count = row.wins + row.losses;
+        return { ...row, pct: row.wins / count, ppg: row.pf / count, papg: row.pa / count };
       });
+    const byName = (a, b) => a.school.name.localeCompare(b.school.name);
+    const poll = eligible.slice().sort((a, b) => b.pct - a.pct || b.wins - a.wins ||
+      (b.ppg - b.papg) - (a.ppg - a.papg) || byName(a, b)).slice(0, 25);
+    const offense = eligible.slice().sort((a, b) => b.ppg - a.ppg || byName(a, b));
+    const defense = eligible.slice().sort((a, b) => a.papg - b.papg || byName(a, b));
+    const ranks = new Map(eligible.map(row => [row.school.id, { ...row }]));
+    for (const [metric, rows] of Object.entries({ poll, offense, defense })) {
+      rows.forEach((row, i) => { ranks.get(row.school.id)[metric] = i + 1; });
     }
+    return { week, ranks, poll, offense, defense };
+  });
+}
 
-    if (!messages.length) {
-      contents.innerHTML =
-        '<div class="card">No messages yet.</div>';
-    }
+function rankMovement(current, previous, metric) {
+  if (!previous) return '';
+  if (!current?.[metric]) return previous[metric] ? 'Out of Top 25' : '';
+  if (!previous[metric]) return 'New to Top 25';
+  const change = previous[metric] - current[metric];
+  return change ? (change > 0 ? 'Up ' : 'Down ') + Math.abs(change) : 'No change';
+}
 
-    details.appendChild(contents);
-
-    details.addEventListener("toggle", () => {
-      inboxOpen = details.open;
-    });
-
-    wrapper.appendChild(details);
-    heading.replaceWith(wrapper);
+function showOfficeRankings(metric) {
+  const fromOffice = tab === 'Office';
+  officeRankingView = metric;
+  tab = 'Rankings';
+  render();
+  if (fromOffice) {
+    window.scrollTo(0, 0);
+    document.getElementById('rankings-title').focus({ preventScroll: true });
   }
+}
 
-  function upgradeOffice() {
-    if (typeof tab === "undefined" ||
-        tab !== "Office") {
-      return;
-    }
+function officeRankSummary(history, school, role) {
+  const current = history.at(-1)?.ranks.get(school.id);
+  const previous = history.at(-2)?.ranks.get(school.id);
+  const order = role === 'OC' ? ['offense', 'poll', 'defense']
+    : role === 'DC' ? ['defense', 'poll', 'offense'] : ['poll', 'offense', 'defense'];
 
-    const main = document.getElementById("main");
+  return `<div class="card office-ranking">
+    <h2>Weekly Rankings</h2>
+    ${order.map(metric => {
+      const rank = current?.[metric] ? '#' + current[metric] : current && metric === 'poll' ? 'Unranked' : '—';
+      const stat = current && metric !== 'poll'
+        ? (metric === 'offense' ? current.ppg.toFixed(1) + ' PPG' : current.papg.toFixed(1) + ' allowed per game')
+        : '';
+      const movement = rankMovement(current, previous, metric);
+      return `<button class="office-rank-row" onclick="showOfficeRankings('${metric}')">
+        <span>${OFFICE_RANKINGS[metric]}<small>${stat}</small></span>
+        <span><strong>${rank}</strong><small>${movement}</small></span>
+      </button>`;
+    }).join('')}
+  </div>`;
+}
 
-    if (!main ||
-        !S ||
-        !Array.isArray(S.teams)) {
-      return;
-    }
+function rankingHistoryRows(history, schoolId) {
+  return history.map(({ week, ranks }) => {
+    const row = ranks.get(schoolId);
+    if (!row) return `<tr><td>${week}</td><td>—</td><td>—</td><td>—</td></tr>`;
+    return `<tr><td>${week}</td><td>${row.poll ? '#' + row.poll : 'Unranked'}</td>
+      <td>#${row.offense}<br><small>${row.ppg.toFixed(1)} PPG</small></td>
+      <td>#${row.defense}<br><small>${row.papg.toFixed(1)} allowed</small></td></tr>`;
+  }).join('');
+}
 
-    const t = team();
-
-    if (!t) return;
-
-    /*
-      Insert results immediately before
-      Coach's Inbox.
-    */
-
-    const inboxHeading = Array.from(
-      main.querySelectorAll("h3")
-    ).find(el =>
-      el.textContent.trim() === "Coach's Inbox"
-    );
-
-    if (!inboxHeading) return;
-
-    if (!document.getElementById("sd-office-results")) {
-      const results = document.createElement("div");
-      results.innerHTML = buildResults(t);
-
-      inboxHeading.parentNode.insertBefore(
-        results,
-        inboxHeading
-      );
-    }
-
-    upgradeInbox(main);
+function filterNationalRankings(query) {
+  const search = query.trim().toLowerCase();
+  let matches = 0;
+  for (const row of document.querySelectorAll('#national-ranking-rows tr')) {
+    row.hidden = !row.dataset.school.toLowerCase().includes(search);
+    if (!row.hidden) matches++;
   }
+  document.getElementById('national-ranking-empty').hidden = matches > 0;
+}
 
-  const previousRender = render;
+function officeRankingsPage(school) {
+  const history = weeklyRankingHistory().reverse();
+  const [current, previous] = history;
+  const metric = officeRankingView;
+  const own = current?.ranks.get(school.id);
+  const change = rankMovement(own, previous?.ranks.get(school.id), metric);
+  const formatStat = row => metric === 'poll' ? row.wins + '–' + row.losses
+    : (metric === 'offense' ? row.ppg : row.papg).toFixed(1);
+  const ownStatLabel = metric === 'poll' ? ''
+    : metric === 'offense' ? ' points per game' : ' points allowed per game';
+  const historyHeading = '<thead><tr><th>Week</th><th>Poll</th><th>Offense</th><th>Defense</th></tr></thead>';
 
-  render = function () {
-    const result = previousRender.apply(
-      this,
-      arguments
-    );
+  return `<div class="rankings-page">
+    <div class="row office-heading">
+      <h2 id="rankings-title" tabindex="-1">Weekly Rankings</h2>
+      <button onclick="tab='Office';render();window.scrollTo(0,0)">Back to Office</button>
+    </div>
+    ${!current ? '<p>Rankings begin after the first games are played.</p>' : `
+      <section>
+        <div class="row office-heading">
+          <h3>${esc(school.name)} · Week ${current.week}</h3>
+          <label>View <select onchange="showOfficeRankings(this.value)">
+            ${Object.entries(OFFICE_RANKINGS).map(([id, label]) =>
+              `<option value="${id}" ${id === metric ? 'selected' : ''}>${label}</option>`).join('')}
+          </select></label>
+        </div>
+        ${own ? `<p><strong>${own[metric] ? '#' + own[metric] : 'Unranked'}</strong>
+          · ${formatStat(own)}${ownStatLabel}${change ? ' · ' + change : ''}</p>` : ''}
+        <h3>Recent weeks</h3>
+        <div class="ranking-history-wrap">
+          <table aria-label="Recent team rankings">${historyHeading}<tbody>
+            ${rankingHistoryRows(history.slice(0, 3), school.id)}
+          </tbody></table>
+        </div>
+        ${history.length > 3 ? `<details class="ranking-disclosure">
+          <summary>Earlier weeks</summary>
+          <div class="ranking-history-wrap">
+            <table aria-label="Earlier team rankings">${historyHeading}<tbody>
+              ${rankingHistoryRows(history.slice(3), school.id)}
+            </tbody></table>
+          </div>
+        </details>` : ''}
+      </section>
+      <details class="card ranking-disclosure">
+        <summary>Full national rankings · ${OFFICE_RANKINGS[metric]}</summary>
+        <label>Find a school <input type="search" oninput="filterNationalRankings(this.value)"></label>
+        ${metric === 'poll' ? '<p class="muted">Teams are ranked by win percentage, then wins and scoring margin per game.</p>' : ''}
+        <p id="national-ranking-empty" hidden>No schools match your search.</p>
+        <div class="ranking-history-wrap">
+          <table aria-label="National rankings">
+            <thead><tr><th>Rank</th><th>School</th><th>${metric === 'poll' ? 'Record' : 'Points / game'}</th><th>Change</th></tr></thead>
+            <tbody id="national-ranking-rows">${current[metric].map((row, i) => `
+              <tr data-school="${esc(row.school.name)}" ${row.school.id === school.id ? 'class="office-own-row"' : ''}>
+                <td>${i + 1}</td><td>${esc(row.school.name)}</td><td>${formatStat(row)}</td>
+                <td>${rankMovement(current.ranks.get(row.school.id), previous?.ranks.get(row.school.id), metric) || '—'}</td>
+              </tr>`).join('')}</tbody>
+          </table>
+        </div>
+      </details>`}
+  </div>`;
+}
 
-    upgradeOffice();
-
-    return result;
+function officeDashboard(school, coach) {
+  const games = officeSeasonGames();
+  const completed = games.filter(game => game.a === school.id || game.b === school.id)
+    .sort((a, b) => b.week - a.week);
+  const resultLabel = game => {
+    const home = game.a === school.id;
+    const ours = home ? game.sa : game.sb;
+    const theirs = home ? game.sb : game.sa;
+    return `${ours > theirs ? 'W' : 'L'} ${ours}–${theirs} vs. ${esc(S.teams[home ? game.b : game.a].name)}`;
   };
+  const role = coachingTreeRole(coach.role);
 
-  document.addEventListener(
-    "DOMContentLoaded",
-    upgradeOffice
-  );
-
-  console.info(
-    "[Saturday Dynasty] Office Upgrade loaded."
-  );
-})();
+  return `<div class="office-dash">
+    <div class="row office-heading">
+      <div><h2>${esc(school.name)} Office</h2><small>${esc(coach.name)} · ${esc(role)} · ${school.wins}–${school.losses}</small></div>
+      <button onclick="sdGamePlan()">Game Plan</button>
+    </div>
+    ${seasonAdvanceCard(currentOffseason() || S.ended ? '' : officeMatchupMarkup(school))}
+    ${completed.length ? `<details class="card office-fold">
+      <summary>Latest result · ${resultLabel(completed[0])}</summary>
+      <ul>${completed.map(game => `<li>${esc(game.phase === 'regular' ? 'Week ' + game.week : game.phase === 'conference' ? 'Conference championship' : game.phase || 'Week ' + game.week)}
+        · ${resultLabel(game)}</li>`).join('')}</ul>
+    </details>` : ''}
+    ${officeRankSummary(weeklyRankingHistory(games), school, coach.role)}
+    <details class="card office-fold">
+      <summary>Coach's Inbox · ${S.news.length} messages</summary>
+      <ul>${S.news.map(message => `<li>${esc(message)}</li>`).join('')}</ul>
+    </details>
+    <details class="card office-fold">
+      <summary>AD Goals &amp; Expectations</summary>
+      ${sdGoalsPanel()}
+    </details>
+    <details class="card office-fold">
+      <summary>Program &amp; Career</summary>
+      <p>${esc(school.conf)} · Prestige ${school.prestige}★ · Reputation ${programReputation(school).toFixed(1)}/100</p>
+      <p>Season ${Math.min(35, (coach.simSeasons || 0) + 1)} of 35 · ${esc(coach.scheme)} · Level ${coach.level}</p>
+      <p>Legacy points ${scoreCoach(coach)} · Recruiting hours ${S.hours} · ${S.recruits.filter(r => r.committed === school.id).length} commitments</p>
+      <p>Head coach record ${coach.headCoachRecord?.wins || 0}–${coach.headCoachRecord?.losses || 0}
+        · Coordinator record ${coach.coordinatorRecord?.wins || 0}–${coach.coordinatorRecord?.losses || 0}</p>
+      <div class="row">
+        <button onclick="sdCareerSetup()">New Coaching Career</button>
+        ${S.mode === 'arcade' ? '<button onclick="showCreator()">Create Coach / Player</button><button onclick="arcadeSettings()">Arcade Rules</button>' : ''}
+      </div>
+    </details>
+  </div>`;
+}

@@ -734,77 +734,6 @@
     window.sdImportCareer(input);
   };
 
-  function installButtons() {
-    if (
-      document.getElementById(
-        "sd-save-controls"
-      )
-    ) {
-      return;
-    }
-
-    const header = document.querySelector(
-      "header"
-    );
-
-    if (!header) {
-      return;
-    }
-
-    const controls = document.createElement(
-      "div"
-    );
-
-    controls.id = "sd-save-controls";
-
-    controls.style.cssText = [
-      "display:flex",
-      "flex-wrap:wrap",
-      "align-items:center",
-      "gap:8px",
-      "padding:8px 0"
-    ].join(";");
-
-    controls.innerHTML = `
-      <button onclick="sdSaveCareer()">
-        Save Career
-      </button>
-
-      <button onclick="sdLoadCareer()">
-        Load Career
-      </button>
-
-      <button onclick="sdExportCareer()">
-        Export Backup
-      </button>
-
-      <button onclick="
-        document.getElementById(
-          'sd-import-file'
-        ).click()
-      ">
-        Import Backup
-      </button>
-
-      <input
-        id="sd-import-file"
-        type="file"
-        accept=".json,application/json"
-        style="display:none"
-        onchange="sdImportCareer(this)"
-      >
-
-      <small
-        id="sd-save-status"
-        style="width:100%;opacity:.85"
-      >
-        Initializing storage...
-      </small>
-    `;
-
-    header.appendChild(controls);
-  }
-
   function showRecoveryError(error) {
     console.error(
       "Career recovery error:",
@@ -861,8 +790,6 @@
   }
 
   async function startup() {
-    installButtons();
-
     try {
       if (
         typeof create !== "function" ||

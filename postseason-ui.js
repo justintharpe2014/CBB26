@@ -435,19 +435,7 @@
       navEl.appendChild(button);
     }
 
-    if (tab === 'My Postseason') {
-      main.innerHTML = allReportsMarkup();
-
-    } else if (tab === 'Office' && S.week <= 12) {
-      const report = ensureReports().at(-1);
-
-      if (report?.games.length) {
-        const panel = document.createElement('section');
-        panel.id = 'sd-latest-postseason';
-        panel.innerHTML = reportMarkup(report);
-        main.appendChild(panel);
-      }
-    }
+    if (tab === 'My Postseason') main.innerHTML = allReportsMarkup();
 
     return result;
   };

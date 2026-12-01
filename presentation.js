@@ -82,9 +82,6 @@ const beforeRenderV7=render;
 render=function(){
   beforeRenderV7();
   let el=document.getElementById('main');
-  if(tab==='Office'){
-    el.insertAdjacentHTML('afterbegin',`<div class="card ${S.mode==='arcade'?'arcade':'mode'}"><div class="row"><div><b>${S.mode==='arcade'?'ARCADE DYNASTY':'SIMULATION DYNASTY'}</b><p class="muted">Career season ${Math.min(35,(user().simSeasons||0)+1)} of 35 ${S.ended?'· RETIRED':''}</p></div>${S.mode==='arcade'?'<button onclick="showCreator()">Create Coach / Player</button>':''}</div></div>`);
-  }
   if(tab==='Hall of Fame'){
     let h=el.querySelector('h2');
     if(h)h.insertAdjacentHTML('afterend','<p class="muted">Simulated head coaches retire after 35 completed seasons. Historical careers are preserved without retroactively shortening them. Missing historical statistics remain unverified.</p>');
@@ -131,13 +128,5 @@ endSeason=function(){
         p.ovr=Math.min(p.pot,p.ovr+bonus);
       }
     }
-  }
-};
-
-const renderArcade=render;
-render=function(){
-  renderArcade();
-  if(tab==='Office'&&S.mode==='arcade'){
-    document.getElementById('main').insertAdjacentHTML('afterbegin','<div class="card arcade"><b>ARCADE CONTROL ROOM</b><p class="muted">Create a coach, create players, or tune your dynasty power level.</p><div class="row"><button onclick="showCreator()">Create Coach / Player</button><button onclick="arcadeSettings()">Arcade Rules</button></div></div>');
   }
 };
