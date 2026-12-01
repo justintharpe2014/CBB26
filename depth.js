@@ -1127,41 +1127,6 @@ endSeason = function() {
     );
 };
 
-/* NAVIGATION */
-
-const sdOriginalNav = nav;
-
-nav = function() {
-  sdOriginalNav();
-
-  const n = document.getElementById("nav");
-
-  const tabs = [
-    "Depth Chart",
-    "Player Development",
-    "Transfer Portal",
-    "Staff Market",
-    "Awards"
-  ];
-
-  n.insertAdjacentHTML(
-    "beforeend",
-    tabs.map(
-      x => `
-        <button
-          class="${tab === x ? "active" : ""}"
-          onclick="
-            tab='${x}';
-            render()
-          "
-        >
-          ${x}
-        </button>
-      `
-    ).join("")
-  );
-};
-
 /* RENDERING */
 
 const sdOriginalRender = render;

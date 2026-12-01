@@ -72,32 +72,4 @@
     return result;
   };
 
-  /*
-   Also handle navigation clicks directly.
-   This provides a second route to the
-   Development Center.
-  */
-
-  document.addEventListener("click", function (event) {
-    const button = event.target.closest(
-      "#nav button"
-    );
-
-    if (!button) return;
-
-    if (
-      button.textContent.trim() !==
-      "Player Development"
-    ) return;
-
-    tab = "Player Development";
-
-    /*
-     Let the existing button handler finish,
-     then display the Development Center.
-    */
-
-    setTimeout(showDevelopment, 0);
-  });
-
 })();

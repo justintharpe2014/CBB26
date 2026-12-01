@@ -49,8 +49,8 @@ header small, small {
 
 nav {
   display: flex;
-  gap: 6px;
-  overflow: auto;
+  align-items: center;
+  gap: 10px;
   position: sticky;
   top: 0;
   z-index: 4;
@@ -58,10 +58,16 @@ nav {
   backdrop-filter: blur(16px);
   padding-block: 12px;
   border-bottom: 1px solid #243950;
-  scrollbar-width: thin;
 }
 
-nav button {
+#screen-menu {
+  max-width: 22rem;
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+}
+
+#nav label {
   white-space: nowrap;
 }
 
@@ -487,4 +493,32 @@ dialog::backdrop {
   .office-dash .office-next {
     align-items: end;
   }
+}
+
+.program-history select {
+  max-width: min(65vw, 20rem);
+}
+
+.program-season h3,
+.program-season p {
+  margin: 0;
+}
+
+.program-season dl {
+  margin-bottom: 0;
+}
+
+.program-season dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.program-season dt {
+  color: #a5b8ce;
+}
+
+.program-season dd {
+  margin: 0;
+  text-align: right;
 }

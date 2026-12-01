@@ -264,7 +264,10 @@
         if (staff) setCoachRole(staff, role);
       }
     }
-    for (const staff of result.coaches) setCoachRole(staff, staff.role);
+    for (const staff of result.coaches) {
+      setCoachRole(staff, staff.role);
+      staff.legacyHeadSeasons = legacyHeadSeasons(staff);
+    }
 
     return result;
   }

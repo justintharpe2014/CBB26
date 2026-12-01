@@ -60,9 +60,11 @@ function restoreUnitStats() {
 
 function projectedGameScores(g) {
   const a = S.teams[g.a], b = S.teams[g.b];
+  // Compress large talent advantages slightly in the CFP for both teams.
+  const strengthFactor = g.phase?.startsWith('CFP') ? .88 : 1;
   const score = (off, def, home) => Math.max(0, Math.min(70, Math.round(
-    27 + (unitStrength(off, 'OC') - unitStrength(def, 'DC')) * .95
-    + (expected(off) - expected(def)) * .12 + home + rnd(-17, 17)
+    27 + strengthFactor * ((unitStrength(off, 'OC') - unitStrength(def, 'DC')) * .95
+    + (expected(off) - expected(def)) * .12) + home + rnd(-17, 17)
   )));
   return [score(a, b, 2), score(b, a, 0)];
 }
@@ -265,7 +267,10 @@ function endSeason() {
  for (const r of S.recruits) {
    if (r.committed === null) {
      r.committed = recruitingLeader(r, school, counts).id;
-     if (r.committed !== null) counts[r.committed]++;
+     if (r.committed !== null) {
+       counts[r.committed]++;
+       recordRecruitingLoss(r, school, true);
+     }
    }
    if (r.committed === null) continue;
    const recruitingClass = recruitingClasses[r.committed];
@@ -284,6 +289,11 @@ function endSeason() {
  recordCoachingTreeSeason(school, S.seasonHistory.at(-1));
  updateProgramReputations(S.seasonHistory.at(-1));
  for(let t of S.teams){t.history.push({year:S.year,w:t.wins,l:t.losses,cw:t.cwins,cl:t.closses});let incoming=recruitingClasses[t.id].rs.map(r=>({...player(r.pos,1,r.ovr),name:r.name,dev:r.dev,pot:r.pot,origin:{stars:r.stars,rank:r.rank}}));t.roster=t.roster.filter(p=>p.yr<4).map(p=>({...p,yr:p.yr+1,ovr:Math.min(p.pot,p.ovr+rnd(0,4)+(c(t.coach)?.skills.Developer||0))}));t.roster.push(...incoming);while(t.roster.length<85)t.roster.push(player(one(positions),1,55+t.prestige*5));t.roster.sort((a,b)=>b.ovr-a.ovr);t.roster=t.roster.slice(0,95);t.wins=t.losses=t.cwins=t.closses=0}
+ for (const t of S.teams) {
+   const hc = c(t.coach);
+   if (hc?.role === 'HC') hc.legacyHeadSeasons = legacyHeadSeasons(hc) + 1;
+ }
+ recordLegacySeason();
  for(let x of S.coaches.filter(z=>z.role==='HC'&&!z.retired)){x.simSeasons=(x.simSeasons||0)+1;x.age=(x.age||45)+1;if(x.simSeasons>=35){x.retired=true;x.retirementReason='35-season career limit';x.retiredYear=S.year;if(x.id!==S.user){let assigned=S.teams.find(t=>t.coach===x.id);if(assigned){recordCoordinatorDeparture(x, assigned, null, null, 'retired');let successor=coach(nm(),'HC',assigned.id);successor.mentorId=x.id;successor.history.push({year:S.year,event:'Succeeded '+x.name});S.coaches.push(successor);assigned.coach=successor.id;x.teamId=null}}}}
  if(user().retired){S.ended=true;S.endingYear=S.year;addNews('Your 35-season coaching career is complete. Hall of Fame record finalized.');spotlight('career','35 SEASONS COMPLETE','Your coaching legacy is now permanent',`${user().career.wins} wins · ${user().career.titles} national titles · ${scoreCoach(user()).toLocaleString()} legacy points`);return}
  carousel();for(const t of S.teams)delete t.unitStats;S.year++;S.week=1;delete S.postseasonState;makeRecruits(S);schedule(S);S.hours=600+user().skills.Recruiter*75;addNews(`Welcome to ${S.year}. ${S.coachCoverage} real preseason HC names seeded.`)

@@ -185,6 +185,10 @@ function officeDashboard(school, coach) {
     return `${ours > theirs ? 'W' : 'L'} ${ours}–${theirs} vs. ${esc(S.teams[home ? game.b : game.a].name)}`;
   };
   const role = coachingTreeRole(coach.role);
+  const lastLoss = S.recruitingLosses?.at(-1);
+  const recentLoss = lastLoss?.school === school.name &&
+    ((lastLoss.year === S.year && lastLoss.week >= S.week - 1) ||
+      (currentOffseason() && lastLoss.year === S.year - 1 && lastLoss.signingDay));
 
   return `<div class="office-dash">
     <div class="row office-heading">
@@ -199,7 +203,8 @@ function officeDashboard(school, coach) {
     </details>` : ''}
     ${officeRankSummary(weeklyRankingHistory(games), school, coach.role)}
     <details class="card office-fold">
-      <summary>Coach's Inbox · ${S.news.length} messages</summary>
+      <summary>Coach's Inbox · ${recentLoss
+        ? esc(lastLoss.name) + ' chose ' + esc(lastLoss.destination) : S.news.length + ' messages'}</summary>
       <ul>${S.news.map(message => `<li>${esc(message)}</li>`).join('')}</ul>
     </details>
     <details class="card office-fold">
@@ -214,6 +219,7 @@ function officeDashboard(school, coach) {
       <p>Head coach record ${coach.headCoachRecord?.wins || 0}–${coach.headCoachRecord?.losses || 0}
         · Coordinator record ${coach.coordinatorRecord?.wins || 0}–${coach.coordinatorRecord?.losses || 0}</p>
       <div class="row">
+        <button onclick="selectProgramHistorySchool(team().id)">Program History</button>
         <button onclick="sdCareerSetup()">New Coaching Career</button>
         ${S.mode === 'arcade' ? '<button onclick="showCreator()">Create Coach / Player</button><button onclick="arcadeSettings()">Arcade Rules</button>' : ''}
       </div>

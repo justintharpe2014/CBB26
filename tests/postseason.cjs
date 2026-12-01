@@ -37,7 +37,7 @@ async function run() {
       if (message.type() === 'error') errors.push(message.text());
     });
 
-    const nav = name => page.locator('#nav').getByRole('button', { name, exact: true }).click();
+    const nav = name => page.getByRole('combobox', { name: 'Game screen' }).selectOption(name);
     const dismissSpotlight = async () => {
       const button = page.locator('#spotlight').getByRole('button', { name: 'Continue Dynasty' });
       if (await button.isVisible()) await button.click();
