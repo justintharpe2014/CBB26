@@ -268,14 +268,22 @@ function openDynastyScreen(screen) {
 }
 
 let showUninterestedRecruits = false;
+let recruitingPosition = '';
+
+function recruitingPositions() {
+  return [...new Set([...positions, ...S.recruits.map(r => r.pos)])];
+}
 
 function recruitingBoardResults(school) {
   const query = filter.trim().toLowerCase();
+  const code = /^centers?$/.test(query) ? 'C' : query.toUpperCase();
+  const exactPosition = recruitingPositions().includes(code) ? code : '';
   const prospects = S.recruits.filter(r =>
     sdCanRecruitProspect(r) &&
     (board === 'All' || (board === 'Targets' && r.target) ||
       (board === 'Offers' && r.offer) || (board === 'Committed' && r.committed === school.id)) &&
-    `${r.name} ${r.pos} ${r.home}`.toLowerCase().includes(query) &&
+    (!recruitingPosition || r.pos === recruitingPosition) &&
+    (exactPosition ? r.pos === exactPosition : `${r.name} ${r.pos} ${r.home}`.toLowerCase().includes(query)) &&
     (showUninterestedRecruits || recruitEligible(r, school))
   );
 
@@ -306,6 +314,7 @@ function refreshRecruitingBoard() {
 }
 
 function recruitingBoard(school) {
+  if (recruitingPosition && !sdCanRecruitProspect({ pos: recruitingPosition })) recruitingPosition = '';
   return `
     <h2>Recruiting Center · Graduating Seniors</h2>
     ${recruitingLossesMarkup()}
@@ -319,6 +328,14 @@ function recruitingBoard(school) {
       ${['All', 'Targets', 'Offers', 'Committed'].map(name => `
         <button class="${board === name ? 'active' : ''}" onclick="board='${name}';render()">${name}</button>
       `).join('')}
+      <label>Position
+        <select onchange="recruitingPosition=this.value;refreshRecruitingBoard()">
+          <option value="">All positions</option>
+          ${recruitingPositions().filter(pos => sdCanRecruitProspect({ pos })).map(pos =>
+            `<option value="${esc(pos)}" ${pos === recruitingPosition ? 'selected' : ''}>${pos === 'C' ? 'C · Center' : esc(pos)}</option>`
+          ).join('')}
+        </select>
+      </label>
       <input aria-label="Search prospects" placeholder="Search name, position, state"
         value="${esc(filter)}" oninput="filter=this.value;refreshRecruitingBoard()">
       <label>
