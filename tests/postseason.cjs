@@ -150,10 +150,11 @@ async function run() {
         } else {
           assert.deepEqual(after.units[teamId], unit);
         }
+        const scored = game?.boxScore?.[game.a === teamId ? 0 : 1];
         assert.deepEqual(stats, [
           previous[0] + Number(game?.winner === teamId),
           previous[1] + Number(!!game && game.winner !== teamId),
-          previous[2] + Number(!!game)
+          previous[2] + (scored?.playersUsed || 0)
         ]);
       }
       assert.deepEqual(after.awards, before.awards.map((value, index) => value + [
@@ -203,6 +204,9 @@ async function run() {
     let current = await snapshot();
     checkWeek(before, current, 'conference', 10);
     assert.equal(current.state.field.length, 12);
+    const heisman = await page.evaluate(() => S.management.awards.filter(award => award.year === S.year));
+    assert.equal(heisman.length, 1);
+    assert.ok(!['C', 'OG', 'OT', 'K', 'P'].includes(heisman[0].pos) && heisman[0].line);
     assert.equal(new Set(current.state.field).size, 12);
     assert.deepEqual(await page.evaluate(() => {
       const ranking = [...S.teams].sort((a, b) => b.wins - a.wins || expected(b) - expected(a));
@@ -277,6 +281,11 @@ async function run() {
     assert.equal(current.userTitles, 1);
     await reload();
     assert.deepEqual(await snapshot(), current);
+    const playerSeason = await page.evaluate(() => schoolSeasonPlayerStats(team(), S.year).players.map(packPlayerStats));
+    await nav('Awards');
+    assert.ok(await page.getByRole('heading', { name: 'Heisman Trophy', exact: true }).isVisible());
+    assert.ok(await page.getByText(heisman[0].line, { exact: true }).first().isVisible());
+    await nav('Office');
     const championStaff = await page.evaluate(() => [team().oc, team().dc]);
     await page.getByRole('button', { name: 'Coordinator Contracts', exact: true }).click();
     assert.equal(await page.getByText(/First year together/).count(), 2);
@@ -311,6 +320,17 @@ async function run() {
     await reload();
     assert.deepEqual((await snapshot()).reputation, rollover.reputation);
     assert.deepEqual(rollover.awards, current.awards);
+    assert.deepEqual(await page.evaluate(year => team().playerStatHistory.find(season => season.year === year).players, current.year), playerSeason);
+    assert.ok(await page.evaluate(() => team().roster.every(p => p.stats.games === 0)));
+    await nav('Player Stats');
+    await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption(String(current.year));
+    assert.ok(await page.locator('table[aria-label="Passing statistics"] tbody tr').first().isVisible());
+    assert.ok(await page.getByText(/team games tracked/).isVisible());
+    await page.getByRole('combobox', { name: 'Category', exact: true }).selectOption('Defense');
+    await page.getByRole('combobox', { name: 'School', exact: true }).selectOption('-1');
+    assert.equal(await page.locator('table[aria-label="Defense statistics"] tbody tr').count(), 25);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await nav('Office');
     assert.ok(await page.evaluate(() => {
       const season = S.seasonHistory.at(-1);
       return season.playoffGames.length === 11 && season.champion === team().name &&
@@ -371,7 +391,7 @@ async function run() {
     await page.evaluate(() => endSeason());
     assert.deepEqual(await snapshot(), retirement);
     assert.deepEqual(errors, []);
-    console.log('Passed: two seasons, CFP seeding and rounds, championship, elimination, coordinator retention, bowls, weekly management, IndexedDB, popups, rollover, and retirement.');
+    console.log('Passed: two seasons, player stat archives, Heisman, CFP seeding and rounds, championship, elimination, coordinator retention, bowls, weekly management, IndexedDB, popups, rollover, and retirement.');
   } finally {
     await browser.close();
   }

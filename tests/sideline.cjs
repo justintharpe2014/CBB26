@@ -54,9 +54,14 @@ async function run() {
     assert.ok(await modal.getByRole('heading', { name: 'Sideline · Play 1 of 10' }).isVisible());
     assert.ok(await modal.getByText(/Q1.*12:20.*3rd/).isVisible());
     assert.ok(await modal.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth));
+    const goalLine = await page.evaluate(() => {
+      const index = S.sideline.moments.findIndex(moment => !moment.defense);
+      Object.assign(S.sideline.moments[index], { spot: 1, distance: 1, roll: 0 });
+      return index;
+    });
     for (let index = 0; index < 10; index++) {
       assert.ok(await modal.getByRole('heading', { name: `Sideline · Play ${index + 1} of 10` }).isVisible());
-      await choices.nth(index % 3).click();
+      await choices.nth(index === goalLine ? 0 : index % 3).click();
       if (index === 3) {
         await page.evaluate(() => { chooseSidelinePlay(3, 0); advance(); });
         await waitStatus('Saved:.*Week 1');
@@ -79,6 +84,12 @@ async function run() {
     const played = await recorded(1);
     assert.deepEqual([played.sa, played.sb], final.scores);
     assert.deepEqual(played.sideline.calls, final.calls);
+    assert.equal(played.sideline.calls[goalLine].touchdown, 'run');
+    assert.ok(played.boxScore[final.ours].rushTD >= 1);
+    for (const [i, box] of played.boxScore.entries()) {
+      assert.ok(box.fg >= final.calls.filter(call => call.offense === i && call.points === 3).length);
+      assert.ok(box.td >= final.calls.filter(call => call.offense === i && call.points === 7).length);
+    }
     assert.ok(await page.evaluate(() => !S.sideline && S.teams.every(t => t.unitStats.games === 1)));
     await dismissSpotlight();
     await main.getByText(/Latest result/).click();

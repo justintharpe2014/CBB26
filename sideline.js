@@ -106,7 +106,10 @@ function sidelineOutcome(moment, option) {
   const gained = Math.min(spot, converted ? Math.max(distance, baseGain + extraYards) : Math.min(distance - 1, extraYards));
   const remaining = spot - gained;
   const advanceText = converted ? `Offense gained ${gained} yards.` : `Defense held to ${gained} yards.`;
-  if (remaining === 0) return { points: 7, result: `${advanceText} Touchdown.` };
+  if (remaining === 0) {
+    const run = defense ? look === 0 : option.id === 'run';
+    return { points: 7, touchdown: run ? 'run' : 'pass', result: `${advanceText} Touchdown.` };
+  }
   if (!converted && down === 4) return { points: 0, result: `${advanceText} Turnover on downs.` };
   if (converted && finish < sidelineChance(76 - remaining * 1.6 + edge * .5, 18, 89)) {
     return { points: 7, result: `${advanceText} The drive ended in a touchdown.` };
@@ -118,9 +121,10 @@ function sidelineOutcome(moment, option) {
 }
 
 function applySidelinePlay(run, moment, option, auto) {
-  const { points, result } = sidelineOutcome(moment, option);
+  const { points, result, touchdown } = sidelineOutcome(moment, option);
   run.scores[moment.offense] += points;
-  run.calls.push({ quarter: moment.quarter, clock: moment.clock, defense: moment.defense, label: option.label, result, auto });
+  run.calls.push({ quarter: moment.quarter, clock: moment.clock, defense: moment.defense, label: option.label, result, auto,
+    offense: moment.offense, points, ...(touchdown ? { touchdown } : {}) });
   const next = run.background[run.calls.length];
   if (next) {
     run.scores[0] += next[0];

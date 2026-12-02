@@ -1062,69 +1062,20 @@ function sdMakePortal() {
 
 function sdHonors(year) {
   const m = sdInit();
-  const last = S.seasonHistory.at(-1);
+  if (year !== S.year || m.awards.some(award => award.year === year)) return;
 
-  if (
-    !last ||
-    m.awards.some(x => x.year === year)
-  ) return;
-
-  const candidates = S.teams.flatMap(
-    t => t.roster.map(p => ({
-      p,
-      t,
-      score:
-        p.ovr * 1.7 +
-        (p.stats?.yards || 0) * 0.03 +
-        (p.stats?.td || 0) * 3
-    }))
-  );
-
-  candidates.sort(
-    (a,b) => b.score - a.score
-  );
-
-  const winner = candidates[0];
-
+  const finalists = heismanBallot(true);
+  const winner = finalists[0];
   if (!winner) return;
 
-  const award = {
-    year,
-    name: winner.p.name,
-    school: winner.t.name,
-    pos: winner.p.pos,
-    ovr: winner.p.ovr,
-    coach: winner.t.coach
-  };
+  m.awards.push({ year, ...winner, finalists });
+  const hc = c(winner.coach);
+  if (hc) hc.career.heisman = (hc.career.heisman || 0) + 1;
+  addNews(`${year} Heisman Trophy: ${winner.name} (${winner.school})`);
 
-  m.awards.push(award);
-
-  const hc = c(winner.t.coach);
-
-  if (hc) {
-    hc.career.heisman =
-      (hc.career.heisman || 0) + 1;
+  if (winner.schoolId === team().id && !document.getElementById?.('spotlight')?.open) {
+    spotlight('win', 'HEISMAN TROPHY', winner.name, `${winner.school} · ${winner.pos} · ${winner.line}`);
   }
-
-  addNews(
-    `${year} Player of the Year: ` +
-    `${award.name} (${award.school})`
-  );
-
-  if (winner.t.id === team().id) {
-    spotlight(
-      "sign",
-      "PLAYER OF THE YEAR",
-      award.name,
-      `${award.school} · ${award.pos}`
-    );
-  }
-
-  m.records.push({
-    year,
-    champion: last.champion,
-    heisman: award.name
-  });
 }
 
 /* OFFSEASON INTEGRATION */
@@ -1143,7 +1094,13 @@ endSeason = function() {
       x => x.year === year
     )
   ) {
-    sdHonors(year);
+    const { awards, records } = sdInit();
+    if (!records.some(record => record.year === year)) {
+      records.push({
+        year, champion: S.seasonHistory.find(season => season.year === year).champion,
+        heisman: awards.find(award => award.year === year)?.name ?? null
+      });
+    }
     sdMakePortal();
 
     for (const t of S.teams) {
@@ -1215,35 +1172,6 @@ render = function() {
   }
 
   if (tab === "Awards") {
-    main.innerHTML = `
-      <h2>National Awards & Coaching Legacy</h2>
-
-      <section>
-        <table>
-          <tr>
-            <th>Season</th>
-            <th>Player of the Year</th>
-            <th>School</th>
-            <th>Position</th>
-          </tr>
-
-          ${sdInit().awards.slice().reverse().map(
-            x => `
-              <tr>
-                <td>${x.year}</td>
-                <td>${esc(x.name)}</td>
-                <td>${esc(x.school)}</td>
-                <td>${x.pos}</td>
-              </tr>
-            `
-          ).join("")}
-        </table>
-      </section>
-
-      <p class="muted">
-        Award selections are generated
-        by the dynasty simulation.
-      </p>
-    `;
+    main.innerHTML = heismanAwardsMarkup();
   }
 };

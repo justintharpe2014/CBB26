@@ -118,10 +118,11 @@ function keyCallScores(game) {
   const success = call.roll < option.chance;
   const scores = [...call.scores];
   const ours = call.schoolId === call.a ? 0 : 1;
-  if (call.defense && !success) scores[1 - ours] += 7;
-  if (!call.defense && success) scores[ours] += call.choice === 'kick' ? 3 : 7;
+  const offense = call.defense ? 1 - ours : ours;
+  const points = call.defense ? (success ? 0 : 7) : (success ? (call.choice === 'kick' ? 3 : 7) : 0);
+  scores[offense] += points;
   if (scores[0] === scores[1]) scores[call.overtime < .5 ? 0 : 1] += 3;
-  game.keyCall = { choice: option.label, success };
+  game.keyCall = { choice: option.label, success, offense, points };
   addNews(`Key play: ${option.label} ${success ? 'succeeded' : 'failed'} · final ${scores[ours]}–${scores[1 - ours]}.`);
   return scores;
 }

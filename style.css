@@ -206,6 +206,45 @@ section {
   overflow: auto;
 }
 
+@media (max-width: 600px) {
+  .player-stats-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .player-stats-table tbody,
+  .player-stats-table tr {
+    display: grid;
+  }
+
+  .player-stats-table tr {
+    grid-template-columns: repeat(auto-fit, minmax(55px, 1fr));
+    border-bottom: 1px solid var(--line);
+    padding: 6px;
+  }
+
+  .player-stats-table th[scope="row"] {
+    grid-column: 1 / -1;
+    text-transform: none;
+    font-size: 14px;
+  }
+
+  .player-stats-table td, .player-stats-table th {
+    padding: 6px;
+    border: 0;
+  }
+
+  .player-stats-table td::before {
+    content: attr(data-stat);
+    display: block;
+    color: #c5d6e7;
+    font-size: 10px;
+  }
+}
+
 .tag {
   background: #314d69;
   border-radius: 20px;
