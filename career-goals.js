@@ -241,6 +241,38 @@
     };
   }
 
+  function recruitingRankGoal(school) {
+    const baseline = [90, 90, 65, 45, 30, 15][school.prestige] ?? 65;
+    const prior = school.classHistory?.findLast(entry => entry.year < S.year && entry.count > 0);
+    const target = prior ? Math.max(5, Math.round((2 * prior.rank + baseline) / 3) - 2) : baseline;
+    return objective("recruitingRank", `Finish Top ${target} in National Recruiting`, target, 160, "rank");
+  }
+
+  function gradeRecruitingClass(school, entry) {
+    if (entry.goal) return;
+    const staff = [...new Set([school.coach, school.oc, school.dc])]
+      .map(c).filter(coach => coach && !coach.retired && coach.teamId === school.id);
+    const goals = staff.map(coach => {
+      const state = goalState(coach);
+      return { coach, state, goal: state.goals.find(item => item.id === "recruitingRank") };
+    });
+    const target = (goals.find(item => item.coach.id === S.user) || goals[0])?.goal?.target
+      ?? recruitingRankGoal(school).target;
+    entry.goal = { target, met: entry.count > 0 && entry.rank <= target };
+
+    for (const { coach, state, goal } of goals) {
+      if (!goal || state.results.some(result => result.id === goal.id)) continue;
+      const completed = entry.count > 0 && entry.rank <= goal.target;
+      state.results.push({ year: S.year, id: goal.id, completed });
+      if (completed) {
+        state.awarded.push(goal.id);
+        award(coach, goal.xp, goal.label);
+      } else {
+        coach.sdADConfidence = Math.max(0, (coach.sdADConfidence ?? 65) - 2);
+      }
+    }
+  }
+
   function annualGoals(x) {
     const t = schoolFor(x);
 
@@ -335,6 +367,7 @@
     ];
 
     const shared = [
+      recruitingRankGoal(t),
       objective(
         "wins",
         "Win " + winsTarget +
@@ -491,6 +524,11 @@
       x.goals.results = [];
     }
 
+    const school = schoolFor(x);
+    if (school && !x.goals.goals.some(goal => goal.id === "recruitingRank")) {
+      x.goals.goals.push(recruitingRankGoal(school));
+    }
+
     milestoneState(x);
 
     return x.goals;
@@ -500,6 +538,11 @@
     const t = schoolFor(x);
 
     if (!t) return 0;
+
+    if (g.id === "recruitingRank") {
+      const entry = t.classHistory?.find(season => season.year === year);
+      return entry?.count ? entry.rank : 999;
+    }
 
     const s = statsFor(t, year);
     const ranks = rankings(year)[t.id];
@@ -586,7 +629,7 @@
     const state = goalState(x);
 
     for (const g of state.goals) {
-      if (state.awarded.includes(g.id)) {
+      if (g.id === "recruitingRank" || state.awarded.includes(g.id)) {
         continue;
       }
 
@@ -609,7 +652,7 @@
 
     if (final) {
       const missed = state.goals.filter(
-        g => !state.awarded.includes(g.id)
+        g => g.id !== "recruitingRank" && !state.awarded.includes(g.id)
       );
 
       if (missed.length) {
@@ -751,8 +794,11 @@
       const done =
         state.awarded.includes(g.id);
 
-      const displayed =
-        formatValue(g,value);
+      const recruiting = g.id === "recruitingRank";
+      const missed = recruiting && state.results.some(result => result.id === g.id && !result.completed);
+      const displayed = recruiting && value >= 999
+        ? (missed ? "No signees" : "Graded when the class signs")
+        : formatValue(g,value);
 
       return `
         <div style="
@@ -769,7 +815,7 @@
           <small>
             ${esc(displayed)}
             · +${g.xp} XP
-            ${done ? " · COMPLETED" : ""}
+            ${done ? " · COMPLETED" : missed ? " · MISSED" : ""}
           </small>
         </div>
       `;
@@ -1176,6 +1222,7 @@
   window.sdGoalInit = goalState;
   window.sdGoalProgress = progress;
   window.sdCheckGoals = checkAnnual;
+  window.sdGradeRecruitingClass = gradeRecruitingClass;
   window.sdGoalsPanel = panel;
 
   /*

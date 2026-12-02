@@ -49,7 +49,8 @@ function importSave(el){let f=el.files[0];if(!f)return;f.text().then(x=>{try{let
 function recruitAction(id, action) {
   const r = S.recruits.find(prospect => prospect.id === id);
   const cost = {Scout:10, Contact:10, Pitch:25, Visit:40, Promise:15}[action];
-  if (!r || S.hours < cost) return alert('Not enough recruiting hours');
+  if (!r || r.committed !== null || r.signed) return;
+  if (S.hours < cost) return alert('Not enough recruiting hours');
   const school = team();
   if (action !== 'Scout' && !recruitEligible(r, school)) return alert('This prospect is not considering your program.');
   S.hours -= cost;
@@ -68,13 +69,23 @@ function recruitAction(id, action) {
   save();
   showRecruit(id);
 }
-function offer(id){let r=S.recruits.find(x=>x.id===id);if(!r||r.committed!==null)return;if(!r.offer&&!recruitEligible(r,team()))return alert('This prospect is not considering your program.');r.offer=!r.offer;r.target=true;save();showRecruit(id)}
-function target(id){let r=S.recruits.find(x=>x.id===id);r.target=!r.target;save();showRecruit(id)}
-function assign(id,role){let r=S.recruits.find(x=>x.id===id);if(role&&!recruitEligible(r,team()))return alert('This prospect is not considering your program.');r.assigned=role||null;save();showRecruit(id)}
+function offer(id){let r=S.recruits.find(x=>x.id===id);if(!r||r.committed!==null||r.signed)return;if(!r.offer&&!recruitEligible(r,team()))return alert('This prospect is not considering your program.');r.offer=!r.offer;r.target=true;save();showRecruit(id)}
+function target(id){let r=S.recruits.find(x=>x.id===id);if(!r||r.committed!==null||r.signed)return;r.target=!r.target;save();showRecruit(id)}
+function assign(id,role){let r=S.recruits.find(x=>x.id===id);if(!r||r.committed!==null||r.signed)return;if(role&&!recruitEligible(r,team()))return alert('This prospect is not considering your program.');r.assigned=role||null;save();showRecruit(id)}
 function recruitInterestLabel(r, school) {
   return recruitEligible(r, school) ? String(Math.round(influence(r, school))) : 'Not considering your program';
 }
-function showRecruit(id){let r=S.recruits.find(x=>x.id===id),d=document.getElementById('modal');d.innerHTML=`<div class="row"><h2>${esc(r.name)} · ${r.pos}</h2><button onclick="document.getElementById('modal').close()">Close</button></div><p class="gold">${'★'.repeat(r.stars)} · National #${r.rank} · ${r.home} · Graduating Senior</p><div class="grid"><div class="card">Scouting ${r.scout}%<br>OVR ${r.scout>=35?r.ovr:'??'} · Potential ${r.scout>=70?r.pot:'??'}<br>Development ${r.scout>=100?r.dev:'Unknown'}</div><div class="card">Your interest · ${recruitInterestLabel(r,team())}<br>Scholarship ${r.offer?'Offered':'Not offered'}<br>Status ${r.committed===null?'Uncommitted':S.teams[r.committed].name}</div></div><p>Projected NIL request: $${r.nil}k · Playing-time promise: ${r.promises.length?'Yes':'No'}</p><div class="row"><button onclick="target('${id}')">${r.target?'Remove target':'Add target'}</button><button onclick="offer('${id}')">${r.offer?'Withdraw offer':'Offer scholarship'}</button>${['Scout','Contact','Pitch','Visit','Promise'].map(x=>`<button onclick="recruitAction('${id}','${x}')">${x}</button>`).join('')}</div><p>Assistant assignment: <select onchange="assign('${id}',this.value)"><option value="">None</option><option ${r.assigned==='oc'?'selected':''} value="oc">OC</option><option ${r.assigned==='dc'?'selected':''} value="dc">DC</option></select></p><h3>Recruiting competition</h3>${S.teams.filter(t=>recruitEligible(r,t)).map(t=>({t,v:influence(r,t)})).sort((a,b)=>b.v-a.v).slice(0,5).map(x=>`<p>${esc(x.t.name)} — ${Math.round(x.v)} influence</p>`).join('')}`;d.showModal()}
+function showRecruit(id){let r=S.recruits.find(x=>x.id===id),d=document.getElementById('modal');if(!r)return;
+  const school=team();
+  if(r.committed!==null || r.signed){
+    d.innerHTML=`<div class="row"><h2>${esc(r.name)} · ${esc(r.pos)}</h2>
+      <button onclick="document.getElementById('modal').close()">Close</button></div>
+      <p class="gold">${'★'.repeat(r.stars)} · National #${r.rank} · ${esc(r.home)}</p>
+      <p><strong class="tag green"><span aria-hidden="true">✓</span> ${recruitCommitmentLabel(r, S.teams[r.committed] || school)}</strong></p>`;
+    d.showModal();
+    return;
+  }
+  d.innerHTML=`<div class="row"><h2>${esc(r.name)} · ${r.pos}</h2><button onclick="document.getElementById('modal').close()">Close</button></div><p class="gold">${'★'.repeat(r.stars)} · National #${r.rank} · ${r.home} · Graduating Senior</p><div class="grid"><div class="card">Scouting ${r.scout}%<br>OVR ${r.scout>=35?r.ovr:'??'} · Potential ${r.scout>=70?r.pot:'??'}<br>Development ${r.scout>=100?r.dev:'Unknown'}</div><div class="card">Your interest · ${recruitInterestLabel(r,team())}<br>Scholarship ${r.offer?'Offered':'Not offered'}<br>Status ${r.committed===null?'Uncommitted':S.teams[r.committed].name}</div></div><p>Projected NIL request: $${r.nil}k · Playing-time promise: ${r.promises.length?'Yes':'No'}</p><div class="row"><button onclick="target('${id}')">${r.target?'Remove target':'Add target'}</button><button onclick="offer('${id}')">${r.offer?'Withdraw offer':'Offer scholarship'}</button>${['Scout','Contact','Pitch','Visit','Promise'].map(x=>`<button onclick="recruitAction('${id}','${x}')">${x}</button>`).join('')}</div><p>Assistant assignment: <select onchange="assign('${id}',this.value)"><option value="">None</option><option ${r.assigned==='oc'?'selected':''} value="oc">OC</option><option ${r.assigned==='dc'?'selected':''} value="dc">DC</option></select></p><h3>Recruiting competition</h3>${S.teams.filter(t=>recruitEligible(r,t)).map(t=>({t,v:influence(r,t)})).sort((a,b)=>b.v-a.v).slice(0,5).map(x=>`<p>${esc(x.t.name)} — ${Math.round(x.v)} influence</p>`).join('')}`;d.showModal()}
 function simGame(g){let a=S.teams[g.a],b=S.teams[g.b],diff=strength(a)-strength(b)+rnd(-16,16),winner=diff>=0?a:b,loser=winner===a?b:a;let ws=rnd(20,49),ls=rnd(3,Math.min(42,ws-1));g.played=true;g.sa=winner===a?ws:ls;g.sb=winner===b?ws:ls;winner.wins++;loser.losses++;if(g.conference){winner.cwins++;loser.closses++}let hc=c(winner.coach),lc=c(loser.coach);if(hc){hc.career.wins++;if(g.conference)hc.career.conferenceWins++}if(lc)lc.career.losses++;for(let t of [a,b]){let p=one(t.roster);p.stats.games++;p.stats.yards+=rnd(25,230);p.stats.td+=rnd(0,2)}if(a.id===team().id||b.id===team().id){addNews(`${winner.name} defeated ${loser.name} ${ws}-${ls}`);user().xp+=winner.id===team().id?75:25}}
 const ANNUAL_SIGNING_LIMIT = 25;
 
@@ -132,7 +143,7 @@ function recruitWeek() {
     r.committed = leader.id;
     counts[leader.id]++;
     if (r.committed === school.id) {
-      addNews(`COMMITMENT: ${r.stars}★ ${r.pos} ${r.name} signed with ${school.name}`);
+      addNews(`COMMITMENT: ${r.stars}★ ${r.pos} ${r.name} committed to ${school.name}`);
       if (r.stars >= 4) spotlight('sign', 'NEW COMMITMENT', r.name, 'National #' + r.rank);
     } else {
       recordRecruitingLoss(r, school);
@@ -274,39 +285,57 @@ function recruitingPositions() {
   return [...new Set([...positions, ...S.recruits.map(r => r.pos)])];
 }
 
+function recruitCommitmentLabel(recruit, school) {
+  return (recruit.signed ? 'Signed with ' : 'Committed to ') + esc(school.name);
+}
+
+function recruitingCard(recruit, school, archived = false) {
+  const committed = recruit.committed === school.id || archived;
+  return `<div class="card">
+    <div class="row">
+      <div class="avatar">${esc(recruit.pos)}</div>
+      <div style="flex:1">
+        <b>${esc(recruit.name)}</b>
+        <div class="gold">${'★'.repeat(recruit.stars)} · #${recruit.rank}</div>
+        <small>${esc(recruit.pos)} · ${esc(recruit.home)}</small>
+      </div>
+    </div>
+    ${committed ? `<p><strong class="tag green"><span aria-hidden="true">✓</span> ${recruitCommitmentLabel(recruit, school)}</strong></p>`
+      : `<p>Interest · ${recruitInterestLabel(recruit, school)} · ${recruit.offer ? 'Scholarship offered' : 'No offer'}
+        ${recruit.assigned ? ' · ' + recruit.assigned.toUpperCase() + ' assigned' : ''}</p>`}
+    ${archived ? '' : `<button onclick="showRecruit('${recruit.id}')">Full Recruiting Card</button>`}
+  </div>`;
+}
+
 function recruitingBoardResults(school) {
   const query = filter.trim().toLowerCase();
   const code = /^centers?$/.test(query) ? 'C' : query.toUpperCase();
   const exactPosition = recruitingPositions().includes(code) ? code : '';
-  const prospects = S.recruits.filter(r =>
-    sdCanRecruitProspect(r) &&
-    (board === 'All' || (board === 'Targets' && r.target) ||
-      (board === 'Offers' && r.offer) || (board === 'Committed' && r.committed === school.id)) &&
+  const matches = r => sdCanRecruitProspect(r) &&
     (!recruitingPosition || r.pos === recruitingPosition) &&
-    (exactPosition ? r.pos === exactPosition : `${r.name} ${r.pos} ${r.home}`.toLowerCase().includes(query)) &&
+    (exactPosition ? r.pos === exactPosition : `${r.name} ${r.pos} ${r.home}`.toLowerCase().includes(query));
+
+  if (board === 'Committed') {
+    const commitments = S.recruits.filter(r => r.committed === school.id && matches(r));
+    const latest = school.classHistory?.findLast(entry => Array.isArray(entry.signees));
+    const signees = latest && latest.year < S.year ? latest.signees.filter(matches) : [];
+    return `
+      ${commitments.length ? `<div class="grid">${commitments.map(r => recruitingCard(r, school)).join('')}</div>`
+        : '<p class="muted">No current commitments match your filters.</p>'}
+      ${signees.length ? `<details class="card office-fold" ${commitments.length ? '' : 'open'}>
+        <summary>${latest.year} signed class · ${signees.length} signees</summary>
+        <div class="grid">${signees.map(r => recruitingCard(r, school, true)).join('')}</div>
+      </details>` : ''}`;
+  }
+
+  const prospects = S.recruits.filter(r => r.committed === null && !r.signed && matches(r) &&
+    (board === 'All' || (board === 'Targets' && r.target) || (board === 'Offers' && r.offer)) &&
     (showUninterestedRecruits || recruitEligible(r, school))
   );
-
   if (!prospects.length) return '<p class="muted">No prospects match your filters.</p>';
   return `
     <p class="muted">${prospects.length} matching prospects${prospects.length > 80 ? ' · first 80 shown' : ''}</p>
-    <div class="grid">
-      ${prospects.slice(0, 80).map(r => `
-        <div class="card">
-          <div class="row">
-            <div class="avatar">${r.pos}</div>
-            <div style="flex:1">
-              <b>${esc(r.name)}</b>
-              <div class="gold">${'★'.repeat(r.stars)} · #${r.rank}</div>
-              <small>${r.pos} · ${r.home} · ${r.committed === null ? 'Open' : esc(S.teams[r.committed].name)}</small>
-            </div>
-          </div>
-          <p>Interest · ${recruitInterestLabel(r, school)} · ${r.offer ? 'Scholarship offered' : 'No offer'}
-            ${r.assigned ? ' · ' + r.assigned.toUpperCase() + ' assigned' : ''}</p>
-          <button onclick="showRecruit('${r.id}')">Full Recruiting Card</button>
-        </div>
-      `).join('')}
-    </div>`;
+    <div class="grid">${prospects.slice(0, 80).map(r => recruitingCard(r, school)).join('')}</div>`;
 }
 
 function refreshRecruitingBoard() {
@@ -320,7 +349,7 @@ function recruitingBoard(school) {
     ${recruitingLossesMarkup()}
     <div class="grid">
       ${box('Weekly Hours', S.hours)}
-      ${box('Scholarships Offered', S.recruits.filter(r => r.offer).length)}
+      ${box('Scholarships Offered', S.recruits.filter(r => r.offer && r.committed === null && !r.signed).length)}
       ${box('Commits', S.recruits.filter(r => r.committed === school.id).length)}
       ${box('NIL Model', 'Balanced · Assisted')}
     </div>

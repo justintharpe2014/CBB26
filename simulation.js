@@ -273,17 +273,28 @@ function endSeason() {
      }
    }
    if (r.committed === null) continue;
+   r.signed = true;
    const recruitingClass = recruitingClasses[r.committed];
    recruitingClass.rs.push(r);
    recruitingClass.points += r.stars * r.stars;
  }
  const classes = [...recruitingClasses].sort((a, b) => b.points - a.points);
- classes.forEach(({ t, rs }, i) => {
+ classes.forEach(({ t, rs, points }, i) => {
    const hc = c(t.coach);
    if (i < 5) hc.career.top5++;
    if (i === 0) hc.career.no1++;
    hc.career.fiveStars += rs.filter(r => r.stars === 5).length;
-   t.classHistory.push({ year: S.year, rank: i + 1, count: rs.length });
+   const entry = {
+     year: S.year, rank: i + 1, count: rs.length, points,
+     fiveStars: rs.filter(r => r.stars === 5).length,
+     fourStars: rs.filter(r => r.stars === 4).length
+   };
+   if (t.id === school.id) {
+     entry.signees = rs.map(({ id, name, pos, stars, rank, home }) =>
+       ({ id, name, pos, stars, rank, home, signed: true }));
+   }
+   sdGradeRecruitingClass(t, entry);
+   t.classHistory.push(entry);
  });
  S.seasonHistory.push({year:S.year,champion:national.name,field:field.map(t=>t.name),conferenceChampions:champions.map(t=>({conference:t.conf,team:t.name})),playoffGames,bowlGames,results:S.teams.map(t=>({team:t.name,w:t.wins,l:t.losses,cw:t.cwins,cl:t.closses}))});
  recordCoachingTreeSeason(school, S.seasonHistory.at(-1));
