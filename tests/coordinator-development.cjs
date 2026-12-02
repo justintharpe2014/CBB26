@@ -67,7 +67,45 @@ async function run() {
     await position.selectOption('DT');
     const tackles = await results.allTextContents();
     assert.ok(tackles.length && tackles.every(code => code === 'DT'));
+    const needs = main.locator('.sd-needs');
+    assert.ok(await needs.getByRole('heading', { name: 'Immediate needs' }).isVisible());
+    assert.ok(await needs.getByRole('heading', { name: 'Near-future needs' }).isVisible());
+    assert.equal(await needs.getByRole('table').count(), 0);
+    const breakdown = needs.getByText('Full position breakdown', { exact: true });
+    await breakdown.click();
+    assert.ok(await needs.getByRole('columnheader', { name: 'Additional need next year' }).isVisible());
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+    await breakdown.click();
+
+    const priority = needs.locator('.sd-need-buttons button').first();
+    const priorityPosition = await priority.locator('strong').innerText();
+    await search.fill('zzzzzzzz');
+    await priority.click();
+    assert.equal(await position.inputValue(), priorityPosition);
+    assert.equal(await search.inputValue(), '');
+    const prioritized = await results.allTextContents();
+    assert.ok(prioritized.length && prioritized.every(code => code === priorityPosition));
     await position.selectOption('');
+
+    const projection = await page.evaluate(() => {
+      const recruit = S.recruits.find(r => r.pos === 'C');
+      const before = recruit.committed;
+      const school = { id: team().id, roster: [{ pos: 'C', yr: 4 }, { pos: 'C', yr: 3 }, { pos: 'C', yr: 2 }] };
+      try {
+        const shortage = () => {
+          const row = sdRecruitingPriorities(school).find(row => row.pos === 'C');
+          return [row.need, row.futureNeed];
+        };
+        const beforeCommit = shortage();
+        recruit.committed = school.id;
+        const afterCommit = shortage();
+        school.roster.push({ pos: 'C', yr: 1 });
+        return [beforeCommit, afterCommit, shortage()];
+      } finally {
+        recruit.committed = before;
+      }
+    });
+    assert.deepEqual(projection, [[1, 1], [0, 1], [0, 0]]);
 
     await simulate(2);
     let active = await plans();
@@ -121,7 +159,7 @@ async function run() {
     }
 
     assert.deepEqual(errors, []);
-    console.log('Passed exact position search, both three-slot AI units, manual priority, coordinator permissions, weekly progress, and IndexedDB reload.');
+    console.log('Passed recruiting priorities, exact position search, both three-slot AI units, manual priority, coordinator permissions, weekly progress, and IndexedDB reload.');
   } finally {
     await browser.close();
     server.close();

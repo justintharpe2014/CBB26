@@ -115,90 +115,87 @@ function sdRosterBalance(t){
   }
 }
 
-function sdNeedsPanel(t){
-  const rows=sdNeeds(t);
-
-  const critical=rows.filter(
-    x=>x.need>0
-  ).sort(
-    (a,b)=>b.need-a.need
-  );
-
+function sdNeedsBreakdown(rows, showFuture = false) {
   return `
-    <section class="sd-needs">
-      <h3>🎯 Team Needs · Next Recruiting Class</h3>
-
-      <p class="muted">
-        85-player planning model. Position targets are
-        guidelines, not NCAA quotas. Needs account for
-        departing seniors and current commitments.
-      </p>
-
-      <div class="grid">
-        ${
-          critical.length
-            ? critical.slice(0,4).map(x=>`
-              <div class="card">
-                <small>${SD_POSITION_NAMES[x.pos]}</small>
-                <div class="big">Need ${x.need}</div>
-                <small>
-                  ${x.current} rostered ·
-                  ${x.leaving} seniors ·
-                  ${x.committed} committed
-                </small>
-                <br>
-                <button onclick="sdFindPosition('${x.pos}')">
-                  Find ${x.pos} recruits
-                </button>
-              </div>
-            `).join('')
-            : '<div class="card">All projected position targets covered.</div>'
-        }
-      </div>
-
-      <div style="overflow-x:auto">
+    <details class="sd-needs-details">
+      <summary>Full position breakdown</summary>
+      <div class="sd-needs-table">
         <table>
           <thead>
-            <tr>
-              <th>Position</th>
-              <th>Roster</th>
-              <th>Target</th>
-              <th>Seniors</th>
-              <th>Commits</th>
-              <th>Projected</th>
-              <th>Need</th>
-            </tr>
+            <tr><th>Position</th><th>Roster</th><th>Target</th><th>Seniors</th>
+              <th>Commits</th><th>Projected</th><th>Next class need</th>
+              ${showFuture ? '<th>Additional need next year</th>' : ''}</tr>
           </thead>
           <tbody>
-            ${
-              rows.map(x=>`
-                <tr>
-                  <td>${x.pos} · ${SD_POSITION_NAMES[x.pos]}</td>
-                  <td>${x.current}</td>
-                  <td>${x.target}</td>
-                  <td>${x.leaving}</td>
-                  <td>${x.committed}</td>
-                  <td>${x.projected}</td>
-                  <td>
-                    <strong class="${x.need?'bad':'good'}">
-                      ${x.need}
-                    </strong>
-                  </td>
-                </tr>
-              `).join('')
-            }
+            ${rows.map(row => `<tr>
+              <td>${row.pos} · ${SD_POSITION_NAMES[row.pos]}</td><td>${row.current}</td>
+              <td>${row.target}</td><td>${row.leaving}</td><td>${row.committed}</td>
+              <td>${row.projected}</td><td>${row.need}</td>
+              ${showFuture ? `<td>${row.futureNeed}</td>` : ''}
+            </tr>`).join('')}
           </tbody>
         </table>
       </div>
-    </section>
-  `;
+    </details>`;
 }
 
-function sdFindPosition(pos){
-  tab='Recruiting';
-  board='All';
-  filter=pos;
-  render();
+function sdRecruitingPriorities(t) {
+  const juniors = new Map();
+  for (const player of t.roster) {
+    if (Number(player.yr) === 3) {
+      const position = sdPosition(player.pos);
+      juniors.set(position, (juniors.get(position) || 0) + 1);
+    }
+  }
+
+  return sdNeeds(t).filter(row => sdCanRecruitProspect(row)).map(row => ({
+    ...row,
+    // Show additional openings after the following year's seniors leave.
+    futureNeed: Math.max(0, row.target - (row.projected - (juniors.get(row.pos) || 0))) - row.need
+  }));
+}
+
+function sdPriorityButtons(rows, field, empty) {
+  const priorities = rows.filter(row => row[field] > 0).sort((a, b) => b[field] - a[field]);
+  if (!priorities.length) return `<p class="muted">${empty}</p>`;
+
+  return `<div class="sd-need-buttons">
+    ${priorities.slice(0, 4).map(row => `<button onclick="sdFindPosition('${row.pos}')"
+      aria-label="Find ${SD_POSITION_NAMES[row.pos]} recruits, ${row[field]} needed">
+        <strong>${row.pos}</strong> · ${row[field]} needed
+      </button>`).join('')}
+  </div>`;
+}
+
+function sdNeedsPanel(t) {
+  if (tab === 'Roster') return `<section class="sd-needs">${sdNeedsBreakdown(sdNeeds(t))}</section>`;
+
+  const rows = sdRecruitingPriorities(t);
+  return `
+    <section class="sd-needs">
+      <h3>Recruiting Needs</h3>
+      <div class="sd-need-groups">
+        <div>
+          <h4>Immediate needs</h4>
+          <p class="muted">Next class, after seniors leave</p>
+          ${sdPriorityButtons(rows, 'need', 'Next class is covered.')}
+        </div>
+        <div>
+          <h4>Near-future needs</h4>
+          <p class="muted">Additional openings in the following class</p>
+          ${sdPriorityButtons(rows, 'futureNeed', 'No additional openings projected.')}
+        </div>
+      </div>
+      ${sdNeedsBreakdown(rows, true)}
+    </section>`;
+}
+
+function sdFindPosition(pos) {
+  board = 'All';
+  filter = '';
+  recruitingPosition = pos;
+  openDynastyScreen('Recruiting');
+  document.getElementById('recruiting-filters')?.scrollIntoView({ block: 'start' });
 }
 
 const sdOldCreate=create;

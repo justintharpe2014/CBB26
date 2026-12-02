@@ -522,3 +522,44 @@ dialog::backdrop {
   margin: 0;
   text-align: right;
 }
+
+.sd-needs h3,
+.sd-needs h4,
+.sd-needs p {
+  margin: 0;
+}
+
+.sd-need-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 8px 0;
+}
+
+.sd-need-groups > div {
+  flex: 1 1 250px;
+}
+
+.sd-need-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.sd-need-buttons button {
+  padding: 4px 8px;
+}
+
+.sd-needs-details summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.sd-needs-table {
+  overflow-x: auto;
+}
+
+#recruiting-filters {
+  scroll-margin-top: 72px;
+}

@@ -324,7 +324,7 @@ function recruitingBoard(school) {
       ${box('Commits', S.recruits.filter(r => r.committed === school.id).length)}
       ${box('NIL Model', 'Balanced · Assisted')}
     </div>
-    <div class="row">
+    <div class="row" id="recruiting-filters">
       ${['All', 'Targets', 'Offers', 'Committed'].map(name => `
         <button class="${board === name ? 'active' : ''}" onclick="board='${name}';render()">${name}</button>
       `).join('')}
