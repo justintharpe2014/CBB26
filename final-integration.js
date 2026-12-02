@@ -424,9 +424,11 @@ carousel=function(){
     let candidates=S.coaches.filter(
       x=>
         !x.retired&&
+        x.id!==S.user&&
         x.role!=='HC'&&
         x.teamId!==t.id&&
-        x.simSeasons<35
+        x.simSeasons<35&&
+        !coordinatorProtected(x)
     ).sort(
       (a,b)=>
         (b.prestigePoints||0)-

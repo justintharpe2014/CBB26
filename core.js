@@ -194,7 +194,12 @@ function advance(year = S.year, week = S.week, offseasonId = offseasonActionId()
       tab = 'Office';
     }
   } else {
-    if (pauseForKeyCall()) {
+    const sideline = currentSideline();
+    if (sideline && !sideline.finishing) {
+      showSideline();
+      return;
+    }
+    if (!sideline && pauseForKeyCall()) {
       showKeyCall();
       return;
     }
@@ -248,7 +253,12 @@ function seasonAdvanceCard(matchup = '') {
   const stage = S.week > 12 ? postseasonStage() : null;
   const title = stage?.label || 'Regular Season Week ' + S.week;
   const action = stage?.action || 'Simulate Week';
-  return `<div class="card row office-next"><div><h3>${title}</h3>${matchup}</div><button onclick="advance(${S.year}, ${S.week}, null)">${action}</button></div>`;
+  const contracts = stage?.id === 'rollover' && user().role === 'HC'
+    ? `<button onclick="openDynastyScreen('Staff Market')">Coordinator Contracts</button>` : '';
+  const sideline = sidelineGame() && !currentKeyCall()
+    ? `<button onclick="startSideline(${S.year}, ${S.week})">${currentSideline() ? 'Resume Sideline' : 'Call 10 Plays'}</button>` : '';
+  return `<div class="card row office-next"><div><h3>${title}</h3>${matchup}</div>
+    <div class="row">${contracts}${sideline}<button onclick="advance(${S.year}, ${S.week}, null)">${action}</button></div></div>`;
 }
 
 function level(){let u=user();while(u.xp>=u.level*125){u.xp-=u.level*125;u.level++;u.points+=2;addNews(`Coach reached level ${u.level}: +2 skill points`)}}
@@ -381,7 +391,7 @@ if(tab==='Rankings')h=officeRankingsPage(t);
 if(tab==='Program History')h=programHistoryPage(t);
 if(tab==='Recruiting')h=recruitingBoard(t);
 if(tab==='Roster')h=`<h2>${esc(t.name)} · ${t.roster.length} Players</h2><div class="grid">${[...t.roster].sort((a,b)=>b.ovr-a.ovr).map(p=>`<div class="card row"><div class="avatar">${p.pos}</div><div style="flex:1"><b>${esc(p.name)}</b><br><small>${p.pos} · Year ${p.yr} · ${p.dev}</small><br><small>${p.origin?`${p.origin.stars}★ · Original national #${p.origin.rank}`:'Generated roster player'}</small></div><b>${p.ovr} OVR</b></div>`).join('')}</div>`;
-if(tab==='Staff')h=`<h2>Coaching Staff</h2><div class="grid">${['coach','oc','dc'].map(role=>{let x=c(t[role]);return `<div class="card"><h3>${role.toUpperCase()} · ${esc(x.name)}</h3><p>${x.skill} Overall · ${esc(x.scheme)}</p><p>Recruiting ${x.recruit} · Development ${x.develop} · Pipeline ${x.pipeline}</p><p>Contract ${x.contract} years · Career ${x.career.wins}-${x.career.losses}</p><small>${x.realName?'Real-name 2026 seed; historical record not imported':'Fictional/generated staff'}</small></div>`}).join('')}</div><p class="muted">Assign your OC/DC to recruits from individual recruiting cards. Staff hiring is driven by the offseason carousel in this build.</p>`;
+if(tab==='Staff')h=`<h2>Coaching Staff</h2><div class="grid">${['coach','oc','dc'].map(role=>{let x=c(t[role]);return `<div class="card"><h3>${role.toUpperCase()} · ${esc(x.name)}</h3><p>${x.skill} Overall · ${esc(x.scheme)}</p><p>Recruiting ${x.recruit} · Development ${x.develop} · Pipeline ${x.pipeline}</p><p>${role==='coach'?'Contract '+x.contract+' years':esc(coordinatorContractLabel(x,t))} · Career ${x.career.wins}-${x.career.losses}</p><small>${x.realName?'Real-name 2026 seed; historical record not imported':'Fictional/generated staff'}</small></div>`}).join('')}</div><p class="muted">Assign your OC/DC to recruits from individual recruiting cards. Staff hiring is driven by the offseason carousel in this build.</p>`;
 if(tab==='Skills')h=`<h2>Coaching Skill Trees</h2>${box('Skill Points',u.points)}<div class="grid">${Object.entries(u.skills).map(([k,v])=>`<div class="card"><h3>${k} · ${v}/5</h3><p>${{Recruiter:'More weekly hours and recruiting influence',Developer:'Stronger offseason player growth',Tactician:'Improved simulation team strength',CEO:'Career leadership specialization'}[k]}</p><button ${u.points<1||v>=5?'disabled':''} onclick="upgrade('${k}')">Upgrade (1 point)</button></div>`).join('')}</div>`;
 if(tab==='Schedule')h=`<h2>${S.year} Schedule</h2><section><table><tr><th>Week</th><th>Opponent</th><th>Result</th></tr>${S.games.filter(g=>g.a===t.id||g.b===t.id).map(g=>`<tr><td>${g.week}</td><td>${esc(S.teams[g.a===t.id?g.b:g.a].name)}</td><td>${g.played?`${g.a===t.id?g.sa:g.sb}-${g.a===t.id?g.sb:g.sa}`:'Upcoming'}</td></tr>`).join('')}</table></section><h3>National Standings</h3><section><table><tr><th>Team</th><th>Conference</th><th>Record</th></tr>${[...S.teams].sort((a,b)=>b.wins-a.wins||strength(b)-strength(a)).slice(0,40).map(x=>`<tr><td>${esc(x.name)}</td><td>${x.conf}</td><td>${x.wins}-${x.losses}</td></tr>`).join('')}</table></section>`;
 if(tab==='Schools')h=`<h2>FBS Programs (${S.teams.length})</h2><section><table><tr><th>School</th><th>Conference</th><th>Head Coach</th><th>Roster</th></tr>${S.teams.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.conf}</td><td>${esc(c(x.coach)?.name)}</td><td>${x.roster.length}</td></tr>`).join('')}</table></section>`;

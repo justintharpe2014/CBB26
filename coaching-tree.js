@@ -40,6 +40,9 @@ function coachingTreeRole(role) {
 }
 
 function recordCoordinatorDeparture(staff, origin, destination, role, reason) {
+  if (staff.coordinatorExtension && staff.coordinatorExtension.schoolId === origin?.id) {
+    delete staff.coordinatorExtension;
+  }
   const leftUser = origin?.coach === S.user && ['OC', 'DC'].includes(staff.role);
   const entry = leftUser ? trackCoordinator(staff, origin) : S.coachingTree?.find(item => item.coachId === staff.id);
   if (!entry) return;

@@ -721,6 +721,56 @@ function sdRedshirt(pid) {
 
 /* STAFF MARKET */
 
+function coordinatorExtensionThrough(staff, school) {
+  const extension = staff.coordinatorExtension;
+  return extension?.schoolId === school.id ? extension.throughYear : 0;
+}
+
+function coordinatorStayThrough(staff, school) {
+  const extendedThrough = coordinatorExtensionThrough(staff, school);
+  if (extendedThrough > S.year || school.coach !== S.user) return extendedThrough;
+
+  const coachedTogetherLastYear = S.coachingTree?.find(entry => entry.coachId === staff.id)?.seasons
+    .some(season => season.schoolId === school.id && season.year === S.year - 1);
+  return coachedTogetherLastYear ? extendedThrough : S.year + 1;
+}
+
+function coordinatorProtected(staff) {
+  const school = S.teams[staff.teamId];
+  return school && (school.oc === staff.id || school.dc === staff.id) &&
+    coordinatorStayThrough(staff, school) > S.year;
+}
+
+function coordinatorContractLabel(staff, school) {
+  if ((staff.simSeasons || 0) >= 34) return `Final season before retirement · ${S.year}`;
+  const through = coordinatorStayThrough(staff, school);
+  if (through === coordinatorExtensionThrough(staff, school) && through >= S.year) {
+    return `Extension signed through ${through}`;
+  }
+  if (through > S.year) return `Staying through ${through} · First year together`;
+  return `Eligible for head coaching jobs after ${S.year}`;
+}
+
+function canExtendCoordinator(school, staff, slot) {
+  return !S.ended && school.coach === S.user && user().role === 'HC' && staff && !staff.retired &&
+    staff.teamId === school.id && staff.role === slot.toUpperCase() &&
+    (staff.simSeasons || 0) < 33 && coordinatorExtensionThrough(staff, school) < S.year + 2;
+}
+
+function extendCoordinator(slot, staffId, year) {
+  if (year !== S.year || !['oc', 'dc'].includes(slot)) return;
+  const school = team();
+  const staff = c(school[slot]);
+  if (staff?.id !== staffId || !canExtendCoordinator(school, staff, slot)) return;
+
+  const throughYear = S.year + 2;
+  staff.coordinatorExtension = { schoolId: school.id, throughYear };
+  const message = `${staff.name} signed an extension as ${slot.toUpperCase()} at ${school.name} through ${throughYear}.`;
+  addNews(message);
+  sdInit().staffMoves.push(`${S.year}: ${message}`);
+  save();
+}
+
 function staffHiringOpen() {
   return !S.ended && user().role === "HC" && !!currentOffseason() && !currentOffseason().portalWeek;
 }
@@ -729,12 +779,13 @@ function sdStaff() {
   const t = team();
   const m = sdInit();
 
-  const available = S.coaches.filter(x => !x.retired && coordinatorSchemes(x.role) && x.teamId !== t.id)
+  const available = S.coaches.filter(x => !x.retired && coordinatorSchemes(x.role) && x.teamId !== t.id && !coordinatorProtected(x))
     .sort((a, b) => b.skill - a.skill);
   const candidates = ['OC', 'DC'].flatMap(role => available.filter(x => x.role === role).slice(0, 6));
 
   return `
     <h2>Staff Hiring & Development</h2>
+    ${user().role === 'HC' && !S.ended ? '<p class="muted">Sign extensions before starting the next season to keep your coordinators for two more seasons.</p>' : ''}
 
     <div class="grid">
       ${["oc","dc"].map(role => {
@@ -756,6 +807,10 @@ function sdStaff() {
             <p>
               Scheme ${esc(x?.scheme || "Multiple")}
             </p>
+            ${x ? `<p>${esc(coordinatorContractLabel(x, t))}</p>` : ''}
+            ${canExtendCoordinator(t, x, role) ? `<button onclick="extendCoordinator('${role}','${x.id}',${S.year})">
+              Extend ${role.toUpperCase()} through ${S.year + 2}
+            </button>` : ''}
           </div>
         `;
       }).join("")}
@@ -808,7 +863,8 @@ function sdHire(cid,role) {
     !x ||
     x.retired ||
     x.role !== role.toUpperCase() ||
-    x.teamId === t.id
+    x.teamId === t.id ||
+    coordinatorProtected(x)
   ) return;
 
   const oldTeam = S.teams.find(

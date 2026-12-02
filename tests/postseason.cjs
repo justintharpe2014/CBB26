@@ -277,7 +277,21 @@ async function run() {
     assert.equal(current.userTitles, 1);
     await reload();
     assert.deepEqual(await snapshot(), current);
+    const championStaff = await page.evaluate(() => [team().oc, team().dc]);
+    await page.getByRole('button', { name: 'Coordinator Contracts', exact: true }).click();
+    assert.equal(await page.getByText(/First year together/).count(), 2);
+    const extensionYear = current.year + 2;
+    const extend = page.getByRole('button', { name: 'Extend DC through ' + extensionYear, exact: true });
+    await extend.click();
+    const signed = page.getByText('Extension signed through ' + extensionYear, { exact: true });
+    assert.ok(await signed.isVisible());
+    assert.equal(await extend.count(), 0);
+    await reload();
+    await page.getByRole('button', { name: 'Coordinator Contracts', exact: true }).click();
+    assert.ok(await signed.isVisible());
+    await nav('Office');
     await sim('Start Next Season');
+    assert.deepEqual(await page.evaluate(() => [team().oc, team().dc]), championStaff);
     const rollover = await snapshot();
     assert.equal(rollover.year, current.year + 1);
     assert.equal(rollover.week, 1);
@@ -333,6 +347,9 @@ async function run() {
     assert.equal(current.titles.length, 1);
     await page.evaluate(() => { window.retirementFixture = JSON.stringify(S); });
     await sim('Start Next Season');
+    assert.equal(await page.evaluate(() => team().dc), championStaff[1]);
+    assert.deepEqual(await page.evaluate(id => S.coachingTree.find(entry => entry.coachId === id)
+      .seasons.map(season => season.nationalTitle), championStaff[1]), [true, false]);
     const secondRollover = await snapshot();
     assert.equal(secondRollover.seasonCount, 2);
     assert.equal(secondRollover.year, rollover.year + 1);
@@ -354,7 +371,7 @@ async function run() {
     await page.evaluate(() => endSeason());
     assert.deepEqual(await snapshot(), retirement);
     assert.deepEqual(errors, []);
-    console.log('Passed: two seasons, CFP seeding and rounds, championship, elimination, bowls, weekly management, IndexedDB, popups, rollover, and retirement.');
+    console.log('Passed: two seasons, CFP seeding and rounds, championship, elimination, coordinator retention, bowls, weekly management, IndexedDB, popups, rollover, and retirement.');
   } finally {
     await browser.close();
   }

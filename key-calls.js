@@ -7,16 +7,22 @@ function isKeyCallGame(game, call) {
   return game.a === call.a && game.b === call.b && game.phase === call.phase;
 }
 
+function currentUserGame() {
+  const schoolId = team().id;
+  const game = S.week <= 12
+    ? S.games.find(g => g.week === S.week && !g.played && (g.a === schoolId || g.b === schoolId))
+    : upcomingPostseasonGame(schoolId);
+  return game?.week === S.week ? game : null;
+}
+
 function pauseForKeyCall() {
   const pending = currentKeyCall();
   if (pending) return !pending.choice;
   if (!user().gamePlan?.keyCalls) return false;
 
   const school = team();
-  const game = S.week <= 12
-    ? S.games.find(g => g.week === S.week && !g.played && (g.a === school.id || g.b === school.id))
-    : upcomingPostseasonGame(school.id);
-  if (!game || game.week !== S.week ||
+  const game = currentUserGame();
+  if (!game ||
       !(game.rivalry || game.phase === 'conference' || game.phase?.startsWith('CFP') || formerCoordinatorMatchup(game))) return false;
 
   const home = game.a === school.id;
