@@ -243,6 +243,22 @@ dialog::backdrop {
   backdrop-filter: blur(3px);
 }
 
+.sideline-choices {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.sideline-choices button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: 44px;
+  text-align: left;
+}
+
 .spotlight {
   background: radial-gradient(ellipse at 50% 5%, #355477, #102033 65%);
   border: 1px solid #b5a16e;

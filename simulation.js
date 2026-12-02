@@ -72,7 +72,7 @@ function projectedGameScores(g) {
 function simGame(g){
  if(g.played)throw Error('Duplicate game simulation');
  let a=S.teams[g.a],b=S.teams[g.b];
- [g.sa, g.sb] = keyCallScores(g) || projectedGameScores(g);
+ [g.sa, g.sb] = sidelineScores(g) || keyCallScores(g) || projectedGameScores(g);
  if(g.sa===g.sb){if(Math.random()<.5)g.sa+=3;else g.sb+=3;}
  let aWin=g.sa>g.sb,winner=aWin?a:b,loser=aWin?b:a,ws=Math.max(g.sa,g.sb),ls=Math.min(g.sa,g.sb);
  g.played=true;g.winner=winner.id;
@@ -310,7 +310,11 @@ function endSeason() {
  carousel();for(const t of S.teams)delete t.unitStats;S.year++;S.week=1;delete S.postseasonState;makeRecruits(S);schedule(S);S.hours=600+user().skills.Recruiter*75;addNews(`Welcome to ${S.year}. ${S.coachCoverage} real preseason HC names seeded.`)
 }
 function carousel(){S.jobs=[];let openings=[];for(let t of S.teams){let hc=c(t.coach);if(!hc||hc.id===S.user)continue;let last=t.history.at(-1);if(!last)continue;let bad=last.w<=3?0.38:last.w<=5?0.16:0.025;let retirement=hc.age>68?0.18:0;if(Math.random()<bad+retirement){recordCoordinatorDeparture(hc, t, null, null, last.w<=5?'dismissed':'left the head coaching job');hc.retired=true;hc.teamId=null;openings.push(t)}}
- for(let t of openings){if(t.prestige>=team().prestige&&team().history.at(-1)?.w>=7)S.jobs.push(t.id);let candidates=S.coaches.filter(x=>!x.retired&&x.id!==S.user&&x.role!=='HC'&&x.teamId!==t.id).sort((a,b)=>(b.skill+b.recruit*.15)-(a.skill+a.recruit*.15));let hire=candidates.shift();if(!hire){hire=coach(nm(),'HC',t.id);S.coaches.push(hire)}else{let prev=S.teams.find(z=>z.oc===hire.id||z.dc===hire.id);if(prev){recordCoordinatorDeparture(hire, prev, t, 'HC');let role=prev.oc===hire.id?'oc':'dc';let repl=coach(nm(),role.toUpperCase(),prev.id);S.coaches.push(repl);prev[role]=repl.id}hire.role='HC';hire.teamId=t.id;hire.retired=false}t.coach=hire.id;addNews(`${t.name} hired ${hire.name} as head coach`)}
+ for(let t of openings){if(t.prestige>=team().prestige&&team().history.at(-1)?.w>=7)S.jobs.push(t.id);
+   const candidates = S.coaches.filter(x => !x.retired && x.id !== S.user && x.role !== 'HC' &&
+     x.teamId !== t.id && !coordinatorProtected(x))
+     .sort((a,b)=>(b.skill+b.recruit*.15)-(a.skill+a.recruit*.15));
+   let hire=candidates.shift();if(!hire){hire=coach(nm(),'HC',t.id);S.coaches.push(hire)}else{let prev=S.teams.find(z=>z.oc===hire.id||z.dc===hire.id);if(prev){recordCoordinatorDeparture(hire, prev, t, 'HC');let role=prev.oc===hire.id?'oc':'dc';let repl=coach(nm(),role.toUpperCase(),prev.id);S.coaches.push(repl);prev[role]=repl.id}hire.role='HC';hire.teamId=t.id;hire.retired=false}t.coach=hire.id;addNews(`${t.name} hired ${hire.name} as head coach`)}
  S.jobs=[...new Set(S.jobs)]
 }
 function acceptJob(i){let t=S.teams[i];if(!t||!S.jobs.includes(i))return;let u=user(),old=team();let replacement=coach(nm(),'HC',old.id);S.coaches.push(replacement);old.coach=replacement.id;let outgoing=c(t.coach);if(outgoing){outgoing.retired=true;outgoing.teamId=null}u.teamId=i;t.coach=u.id;S.jobs=[];addNews(`You accepted the head coaching job at ${t.name}`);save()}

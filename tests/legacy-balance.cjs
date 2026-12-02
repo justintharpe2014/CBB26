@@ -101,6 +101,65 @@ assert.equal(run(`
   })()
 `), true);
 
+for (const route of ['head coach opening', 'AD dismissal']) {
+  const results = run(`
+    (() => {
+      S = create();
+      const school = team();
+      const rival = S.teams.find(t => t.id !== school.id);
+      const oc = c(school.oc), dc = c(school.dc);
+      Object.assign(oc, { skill: 99, recruit: 99, prestigePoints: 1000, simSeasons: 0 });
+      Object.assign(dc, { skill: 98, recruit: 98, prestigePoints: 900, simSeasons: 0 });
+      const through = S.year + 2;
+      user().role = 'OC';
+      extendCoordinator('oc', oc.id, S.year);
+      const coordinatorCannotExtend = !oc.coordinatorExtension;
+      user().role = 'HC';
+      extendCoordinator('oc', oc.id, S.year);
+      extendCoordinator('oc', oc.id, S.year);
+      const signedOnce = oc.coordinatorExtension.throughYear === through &&
+        sdInit().staffMoves.filter(message => message.includes('signed an extension')).length === 1;
+
+      const adDismissal = ${route === 'AD dismissal'};
+      const hiringCycle = () => {
+        recordCoachingTreeSeason(school, { year: S.year, champion: school.name, conferenceChampions: [], field: [school.name] });
+        rival.history.push({ year: S.year, w: 2, l: 10 });
+        sdADState(rival).approval = adDismissal ? 10 : 65;
+        carousel();
+        return rival.coach;
+      };
+      const random = Math.random;
+      try {
+        Math.random = () => adDismissal ? .8 + random() * .19 : random() * .25;
+        const originalRivalCoach = rival.coach;
+        const firstHire = hiringCycle();
+        const firstYearProtected = firstHire !== originalRivalCoach && school.oc === oc.id && school.dc === dc.id;
+        S.year++;
+        const secondHire = hiringCycle();
+        const promotedWithoutExtension = secondHire === dc.id && school.dc !== dc.id && school.oc === oc.id;
+        S.year++;
+        const thirdHire = hiringCycle();
+        const move = S.coachingTree.find(entry => entry.coachId === oc.id).moves.at(-1);
+        return JSON.stringify({
+          coordinatorCannotExtend, signedOnce, firstYearProtected, promotedWithoutExtension,
+          promotedAfterExpiry: thirdHire === oc.id && school.oc !== oc.id && !oc.coordinatorExtension &&
+            move?.to === rival.id && move?.role === 'HC'
+        });
+      } finally {
+        Math.random = random;
+      }
+    })()
+  `);
+  assert.deepEqual(JSON.parse(results), {
+    coordinatorCannotExtend: true,
+    signedOnce: true,
+    firstYearProtected: true,
+    promotedWithoutExtension: true,
+    promotedAfterExpiry: true
+  }, route);
+}
+console.log('Passed first-year coordinator retention, permissions, extensions, promotion after expiry, and both carousel hiring paths.');
+
 const balance = run(`
   (() => {
     const home = team();

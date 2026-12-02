@@ -203,7 +203,7 @@ function officeDashboard(school, coach) {
     ${completed.length ? `<details class="card office-fold">
       <summary>Latest result · ${resultLabel(completed[0])}</summary>
       <ul>${completed.map(game => `<li>${esc(game.phase === 'regular' ? 'Week ' + game.week : game.phase === 'conference' ? 'Conference championship' : game.phase || 'Week ' + game.week)}
-        · ${resultLabel(game)}</li>`).join('')}</ul>
+        · ${resultLabel(game)}${game.sideline ? sidelineRecap(game.sideline.calls) : ''}</li>`).join('')}</ul>
     </details>` : ''}
     ${officeRankSummary(weeklyRankingHistory(games), school, coach.role)}
     <details class="card office-fold">
