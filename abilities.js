@@ -412,7 +412,7 @@ recruitAction=function(id,action){
   }
 
   let r=S.recruits.find(z=>z.id===id);
-  if(!r)return;
+  if(!r||r.committed!==null||r.signed)return;
 
   let cost=sdScoutingCost(user(),r.pos);
 

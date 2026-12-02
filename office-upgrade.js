@@ -113,6 +113,7 @@ function filterNationalRankings(query) {
 }
 
 function officeRankingsPage(school) {
+  if (officeRankingView === 'recruiting') return recruitingRankingsMarkup(school);
   const history = weeklyRankingHistory().reverse();
   const [current, previous] = history;
   const metric = officeRankingView;
@@ -127,7 +128,10 @@ function officeRankingsPage(school) {
   return `<div class="rankings-page">
     <div class="row office-heading">
       <h2 id="rankings-title" tabindex="-1">Weekly Rankings</h2>
-      <button onclick="tab='Office';render();window.scrollTo(0,0)">Back to Office</button>
+      <div class="row">
+        <button onclick="showOfficeRankings('recruiting')">Recruiting Classes</button>
+        <button onclick="tab='Office';render();window.scrollTo(0,0)">Back to Office</button>
+      </div>
     </div>
     ${!current ? '<p>Rankings begin after the first games are played.</p>' : `
       <section>
