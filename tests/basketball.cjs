@@ -26,11 +26,21 @@ async function engine() {
   const players = await import('../basketball/player-career.js');
   const recruiting = await import('../basketball/recruiting-rules.js');
   const portal = await import('../basketball/transfer-portal.js');
+  const fame = await import('../basketball/hall-of-fame.js');
+  const records = await import('../basketball/player-records.js');
   const schoolId = sim.startingSchools('II').find(s => s.name === 'Washburn').id;
   assert.throws(() => sim.createCareer({ coach: 'Coach Green', schoolId: 'duke' }), /eligible/);
   assert.ok(sim.startingSchools('I').length >= 12);
   const state = sim.createCareer({ coach: 'Coach Green', schoolId, seed: 41 });
   const school = sim.currentSchool(state);
+  const startingLeaders = fame.coachingStandings(state);
+  const wooden = startingLeaders[0];
+  assert.equal(wooden.name, 'John Wooden');
+  assert.equal(startingLeaders[1].name, 'Mike Krzyzewski');
+  assert.equal(fame.coachingRecords(startingLeaders, 'wins')[0].wins, 1202);
+  assert.equal(fame.coachingRecords(fame.coachingStandings(state, { division: 'II' }), 'wins')[0].name, 'Herb Magee');
+  assert.ok(fame.legacyScore({ years: 12, winCredit: 420, titleCredit: 12, conferenceCredit: 12, tournamentCredit: 60 }) < wooden.score);
+  assert.ok(fame.legacyScore({ years: 28, winCredit: 840, titleCredit: 8, conferenceCredit: 19, tournamentCredit: 84 }) > wooden.score);
   for (const t of Object.values(state.teams)) {
     const games = sim.schoolSchedule(state, t.id);
     assert.equal(games.length, 28, t.name);
@@ -62,6 +72,10 @@ async function engine() {
   assert.ok(sim.advance(state));
   assert.equal(state.week, 2);
   assert.equal(state.hours, 120);
+  const liveCoaching = fame.coachingStandings(state);
+  assert.equal(liveCoaching.find(row => row.id === fame.USER_COACH).wins, school.wins);
+  assert.ok(liveCoaching.some(row => row.current && row.id !== fame.USER_COACH && row.wins > 0));
+  assert.ok(records.playerRecords(state, { span: 'game', stat: 'assists' }).every(row => state.teams[row.opponent]));
   for (const game of sim.schoolSchedule(state, schoolId).filter(g => g.result)) {
     game.result.box.forEach((box, side) => {
       assert.equal(box.reduce((sum, row) => sum + row.points, 0), game.result.scores[side]);
@@ -139,6 +153,19 @@ async function engine() {
   assert.equal(profile.totals.points, player.stats.points);
   assert.ok(profile.high > 0);
   assert.ok(profile.story.some(event => event.detail.includes('national championship')));
+  const finishedUser = fame.coachingStandings(state).find(row => row.id === fame.USER_COACH);
+  assert.equal(finishedUser.wins, completed.wins);
+  assert.equal(finishedUser.titles, 1);
+  assert.equal(finishedUser.years, 1);
+  assert.equal(fame.coachingStandings(state)[0].score, wooden.score);
+  assert.equal(records.playerRecords(state).find(row => row.id === player.id).value, player.stats.points);
+  assert.equal(records.playerRecords(state, { span: 'game', stat: 'points' }).find(row => row.id === player.id).value, profile.high);
+  const oldSave = JSON.parse(JSON.stringify(state));
+  delete oldSave.coachingLeague;
+  for (const t of Object.values(oldSave.teams)) delete t.seasons[0].coachId;
+  assert.equal(fame.coachingStandings(oldSave).find(row => row.id === fame.USER_COACH).wins, finishedUser.wins);
+  assert.equal(fame.coachingStandings(oldSave).reduce((total, row) => total + (row.legendary ? 0 : row.wins), 0),
+    Object.values(oldSave.teams).reduce((total, t) => total + t.wins, 0));
   assert.equal(skills.coachProgress(state.coach).rewards.length, 1);
   assert.equal(completed.signing.players.filter(p => p.id === recruit.id).length, 1);
   assert.ok(completed.signing.rank > 0);
@@ -153,9 +180,14 @@ async function engine() {
   const promotion = state.offers.find(id => state.teams[id].tier === 1);
   assert.ok(promotion, 'A dominant Division II coach earns a low-major offer');
   const restored = JSON.parse(JSON.stringify(state));
+  const incumbent = restored.coachingLeague.assignments[promotion];
+  const retiringSchool = Object.keys(restored.coachingLeague.assignments).find(school => school !== schoolId && school !== promotion);
+  const retiring = restored.coachingLeague.assignments[retiringSchool];
+  restored.coachingLeague.coaches[retiring].retirement = restored.year + 1;
   const retained = JSON.parse(JSON.stringify(state));
   assert.ok(sim.startNextSeason(retained));
   assert.equal(retained.hours, 130);
+  testFullRosterPortal(state, sim, portal, recruiting, players);
   const portalCareer = JSON.parse(JSON.stringify(state));
   const portalSchool = sim.currentSchool(portalCareer);
   assert.ok(portal.openPortal(portalCareer));
@@ -183,7 +215,17 @@ async function engine() {
   assert.ok(!portalRestored.teams[target.source].roster.some(p => p.id === target.id));
   assert.ok(Object.values(portalRestored.teams).every(t => t.roster.length <= 15));
   assert.ok(players.playerCareer(portalRestored, target.id).story.some(event => event.detail.startsWith('Transferred from')));
+  assert.ok(sim.setStarter(portalRestored, transfer.pos, transfer.id));
+  assert.ok(sim.advance(portalRestored));
+  const movingPlayer = players.playerCareer(portalRestored, target.id);
+  const allTime = records.playerRecords(portalRestored).find(row => row.id === target.id);
+  assert.equal(allTime.value, movingPlayer.totals.points);
+  assert.deepEqual(new Set(allTime.schools), new Set(movingPlayer.seasons.map(row => row.school.name)));
   assert.ok(sim.startNextSeason(restored, promotion));
+  assert.equal(restored.coachingLeague.assignments[promotion], fame.USER_COACH);
+  assert.equal(restored.coachingLeague.assignments[schoolId], incumbent);
+  assert.notEqual(restored.coachingLeague.assignments[retiringSchool], retiring);
+  assert.equal(fame.coachingStandings(restored).find(row => row.id === retiring).status, 'Retired');
   assert.equal(sim.currentSchool(restored).division, 'I');
   assert.equal(sim.currentSchool(restored).tier, 1);
   assert.ok(restored.teams[schoolId].roster.some(p => p.id === recruit.id && p.stats.games === 0));
@@ -191,10 +233,117 @@ async function engine() {
   while (restored.phase !== 'offseason') assert.ok(sim.advance(restored));
   assert.equal(restored.history.length, 2);
   assert.ok(restored.teams[promotion].seasons.length === 2);
+  const coaching = fame.coachingStandings(restored);
+  const played = coaching.find(row => row.id === fame.USER_COACH);
+  assert.equal(played.years, 2);
+  assert.equal(played.wins, restored.coach.seasons[0].wins + restored.coach.seasons[1].wins);
+  const through2026 = fame.coachingStandings(restored, { through: 2026 });
+  assert.equal(through2026.find(row => row.id === fame.USER_COACH).rank, finishedUser.rank);
+  assert.deepEqual(coaching, fame.coachingStandings(JSON.parse(JSON.stringify(restored))));
   const ids = Object.values(restored.teams).flatMap(t => t.roster.map(p => p.id));
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(Object.values(restored.teams).every(t => t.roster.length <= 15));
-  console.log('Passed two seasons, 28-game schedules, on-court calls, saved games, bracket progression without duplication, elimination, titles, signing ranks, AD goals, program records, and Division II to I promotion.');
+  console.log('Passed two seasons, 28-game schedules, Courtside, postseason, promotion, historical legacy balance, coaching transfers and retirements, archive migration, and player records through transfers.');
+}
+
+function testFullRosterPortal(state, sim, portal, recruiting, players) {
+  const full = structuredClone(state);
+  const school = sim.currentSchool(full);
+  const unused = full.recruits.filter(p => !p.signedTo && !p.committedTo);
+  for (const p of unused.slice(0, portal.portalRoom(school))) {
+    p.signedTo = school.id;
+    school.signingClass.push({ id: p.id, name: p.name, pos: p.pos, stars: p.stars, overall: p.overall });
+  }
+  assert.equal(portal.portalRoom(school), 0);
+
+  const possible = Object.values(full.teams).filter(t => t.id !== school.id && t.division === school.division);
+  const returning = school.roster.filter(p => p.year < 4);
+  const departing = returning.find(p => recruiting.prospectHash(p.id + ':' + full.year) % 8 < 3 &&
+    !recruiting.openRecruitment({ id: p.id, stars: 5 }) &&
+    possible.some(t => recruiting.prospectHash(p.id + t.id) % 100 < 9));
+  const destination = possible.find(t => recruiting.prospectHash(departing.id + t.id) % 100 < 9);
+  destination.signingClass = [];
+  for (const p of returning) p.stats.minutes = Math.max(1, p.stats.games) * 30;
+  departing.stats.minutes = 0;
+  departing.overall = 90;
+
+  assert.ok(portal.openPortal(full));
+  const outgoing = full.portal.players.find(p => p.id === departing.id);
+  assert.ok(outgoing && !outgoing.signedTo, 'Entry alone frees the spot');
+  assert.equal(portal.portalRoom(school, full.portal), 1);
+  assert.equal(portal.releasePlayer(full, departing.id), false, 'An entrant already opens the spot');
+  const available = () => full.portal.players.filter(p => portal.portalAvailable(full, p) && p.source !== destination.id);
+  const [target, second] = available();
+  assert.ok(target && second);
+
+  const unusedOpening = structuredClone(full);
+  while (!unusedOpening.portal.closed) assert.ok(portal.advancePortal(unusedOpening));
+  assert.ok(unusedOpening.portal.players.find(p => p.id === departing.id).returned);
+  assert.equal(portal.portalRoom(sim.currentSchool(unusedOpening), unusedOpening.portal), 0);
+  assert.ok(sim.startNextSeason(unusedOpening));
+  assert.ok(sim.currentSchool(unusedOpening).roster.some(p => p.id === departing.id));
+
+  assert.ok(portal.portalAction(full, target.id, 'offer'), 'A full roster can now extend an offer in week one');
+  target.interest = 100;
+
+  const legacy = structuredClone(full);
+  delete legacy.portal.schoolId;
+  assert.equal(portal.portalRoom(sim.currentSchool(legacy), legacy.portal), 0);
+  assert.ok(portal.upgradeOpenPortal(legacy));
+  assert.equal(portal.portalRoom(sim.currentSchool(legacy), legacy.portal), 1);
+  assert.ok(portal.portalAction(legacy, second.id, 'offer'));
+  assert.equal(portal.upgradeOpenPortal(legacy), false);
+
+  const cut = returning.find(p => p.id !== departing.id &&
+    possible.some(t => recruiting.prospectHash(p.id + t.id) % 100 < 9));
+  const cutDestination = possible.find(t => recruiting.prospectHash(cut.id + t.id) % 100 < 9);
+  cutDestination.signingClass = [];
+  cut.overall = 60;
+  const beforeOpen = structuredClone(full);
+  delete beforeOpen.portal;
+  assert.ok(portal.releasePlayer(beforeOpen, cut.id));
+  assert.equal(portal.portalRoom(sim.currentSchool(beforeOpen)), 1);
+  assert.ok(portal.openPortal(beforeOpen));
+  assert.ok(beforeOpen.portal.players.find(p => p.id === cut.id).released);
+  const oldPoints = school.seasons.find(season => season.year === full.year).roster.find(p => p.id === cut.id).stats.points;
+  school.starters[cut.pos] = cut.id;
+  school.training = [{ id: cut.id, group: 'Offense', focus: 'shooting', progress: 30 }];
+  assert.ok(portal.releasePlayer(full, cut.id));
+  assert.equal(portal.releasePlayer(full, cut.id), false);
+  assert.ok(full.portal.players.find(p => p.id === cut.id).released);
+  assert.equal(portal.portalRoom(school, full.portal), 2, 'A cut frees exactly one scholarship even if the player signs elsewhere');
+  assert.equal(school.starters[cut.pos], undefined);
+  assert.equal(school.training.length, 0);
+  assert.ok(players.playerCareer(full, cut.id).story.some(event => event.detail.startsWith('Released by')));
+  assert.ok(portal.portalAction(full, second.id, 'offer'));
+  second.interest = 100;
+
+  const reloaded = JSON.parse(JSON.stringify(full));
+  assert.equal(portal.portalRoom(sim.currentSchool(reloaded), reloaded.portal), 2);
+  while (!reloaded.portal.closed) assert.ok(portal.advancePortal(reloaded));
+  assert.equal(reloaded.portal.players.find(p => p.id === target.id).signedTo, school.id);
+  assert.equal(reloaded.portal.players.find(p => p.id === second.id).signedTo, school.id);
+  assert.ok(!reloaded.portal.players.find(p => p.id === departing.id).returned);
+  assert.equal(portal.portalRoom(sim.currentSchool(reloaded), reloaded.portal), 0);
+  assert.ok(sim.startNextSeason(reloaded));
+  const next = sim.currentSchool(reloaded).roster;
+  assert.equal(next.length, 15);
+  assert.ok(!next.some(p => p.id === departing.id || p.id === cut.id));
+  assert.ok(next.some(p => p.id === target.id) && next.some(p => p.id === second.id));
+  const allIds = Object.values(reloaded.teams).flatMap(t => t.roster.map(p => p.id));
+  assert.equal(new Set(allIds).size, allIds.length);
+  assert.ok(Object.values(reloaded.teams).every(t => t.roster.length <= 15));
+  assert.equal(players.playerCareer(reloaded, cut.id).seasons[0].stats.points, oldPoints);
+  assert.ok(players.playerCareer(reloaded, cut.id).story.some(event => event.detail.startsWith('Released by')));
+  assert.ok(players.playerCareer(reloaded, departing.id).story.some(event => event.detail.includes('through the transfer portal')));
+
+  const confirmed = structuredClone(full);
+  const transferOut = confirmed.portal.players.find(p => p.id === departing.id);
+  Object.assign(transferOut, { overall: 60, stars: 2, expected: 60 });
+  confirmed.portal.players = confirmed.portal.players.filter(p => [departing.id, target.id, second.id].includes(p.id));
+  while (!confirmed.portal.closed) assert.ok(portal.advancePortal(confirmed));
+  assert.ok(transferOut.signedTo);
+  assert.equal(portal.portalRoom(sim.currentSchool(confirmed), confirmed.portal), 0, 'Signing elsewhere cannot reopen the same scholarship');
 }
 
 async function progression() {
@@ -274,6 +423,19 @@ async function browser() {
     assert.ok(await page.getByRole('heading', { name: 'Washburn', exact: true }).isVisible());
     assert.ok(await page.getByText(/Division II · Week 1/).isVisible());
     const nav = view => page.getByRole('combobox', { name: 'Dynasty screen' }).selectOption(view);
+    await nav('Hall of Fame');
+    const legacyTable = page.getByRole('table', { name: 'Coaching Hall of Fame rankings' });
+    assert.match(await legacyTable.locator('tbody tr').first().innerText(), /John Wooden/);
+    await page.getByRole('checkbox', { name: 'Active coaches only' }).check();
+    assert.equal(await legacyTable.getByText('John Wooden').count(), 0);
+    assert.ok(await legacyTable.getByText('Coach Green').isVisible());
+    await page.getByRole('checkbox', { name: 'Active coaches only' }).uncheck();
+    await page.getByRole('button', { name: 'Coaching Records', exact: true }).click();
+    assert.match(await page.getByRole('table', { name: 'Coaching records' }).locator('tbody tr').first().innerText(), /Mike Krzyzewski/);
+    await page.getByRole('combobox', { name: 'Record division' }).selectOption('II');
+    assert.match(await page.getByRole('table', { name: 'Coaching records' }).locator('tbody tr').first().innerText(), /Herb Magee/);
+    await page.getByRole('button', { name: 'Player Records', exact: true }).click();
+    assert.ok(await page.getByText('Play games to start filling this record book.').isVisible());
     await nav('Roster');
     const pg = page.getByRole('combobox', { name: 'PG starter', exact: true });
     const backup = await pg.locator('option:not([disabled])').last().getAttribute('value');
@@ -337,6 +499,19 @@ async function browser() {
     assert.ok(await page.getByText(/Division II · Week 2/).isVisible());
     assert.ok(await page.getByText(/#\d+ scoring offense/).isVisible());
     await page.screenshot({ path: '/tmp/cbb-basketball-mobile-office.png' });
+    await nav('Hall of Fame');
+    assert.match(await legacyTable.locator('tbody tr').first().innerText(), /John Wooden/);
+    assert.ok(await legacyTable.evaluate(table => table.scrollWidth <= table.parentElement.clientWidth));
+    await page.screenshot({ path: '/tmp/cbb-basketball-mobile-hall-of-fame.png' });
+    await page.getByRole('button', { name: 'Player Records', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Player record time span' }).selectOption('game');
+    await page.getByRole('combobox', { name: 'Player record stat' }).selectOption('rebounds');
+    const allTimePlayers = page.getByRole('table', { name: 'Player records' });
+    assert.ok(await allTimePlayers.getByRole('columnheader', { name: 'Rebounds' }).isVisible());
+    await allTimePlayers.getByRole('button').first().click();
+    await modal.getByRole('heading', { name: 'Career story' }).waitFor();
+    await modal.getByRole('button', { name: 'Close', exact: true }).click();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
     await nav('Program History');
     await page.getByRole('heading', { name: 'Single-season records' }).waitFor();
     assert.ok(await page.getByText(/^\d+ points$/).isVisible());
@@ -400,6 +575,25 @@ async function browser() {
     await page.getByRole('button', { name: 'Transfer Portal', exact: true }).click();
     await page.getByRole('button', { name: 'Open Transfer Portal' }).click();
     await page.getByRole('heading', { name: 'Portal week 1 of 4' }).waitFor();
+    await page.getByRole('button', { name: 'Manage Scholarships' }).click();
+    await modal.getByRole('heading', { name: 'Manage Scholarships' }).waitFor();
+    const initial = parseInt(await modal.locator('p strong').first().textContent(), 10);
+    await modal.getByRole('button', { name: 'Cut', exact: true }).first().click();
+    await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.equal(parseInt(await modal.locator('p strong').first().textContent(), 10), initial);
+    await modal.getByRole('button', { name: 'Cut', exact: true }).first().click();
+    await modal.getByRole('button', { name: 'Confirm Cut' }).click();
+    assert.match(await modal.getByRole('status').textContent(), /was released/);
+    assert.equal(parseInt(await modal.locator('p strong').first().textContent(), 10), initial + 1);
+    await modal.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByText('Saved', { exact: true }).waitFor();
+    await page.reload();
+    await page.getByText('Career loaded', { exact: true }).waitFor();
+    await nav('Recruiting');
+    await page.getByRole('button', { name: 'Transfer Portal', exact: true }).click();
+    await page.getByRole('button', { name: 'Manage Scholarships' }).click();
+    assert.equal(parseInt(await modal.locator('p strong').first().textContent(), 10), initial + 1);
+    await modal.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('button', { name: 'Scout Card', exact: true }).first().click();
     await modal.getByRole('button', { name: /^Scout ·/ }).click();
     assert.ok(await modal.getByText(/35% scouted/).isVisible());
@@ -408,7 +602,7 @@ async function browser() {
     assert.ok(await page.getByRole('heading', { name: 'Portal week 2 of 4' }).isVisible());
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
     assert.deepEqual(errors, []);
-    console.log('Passed 360 px UI, rotation and practice controls, exact needs filters, scouting and pitching, Courtside and Signing Day reloads, box scores, skill purchases, archived careers, and portal scouting.');
+    console.log('Passed 360 px UI, Hall of Fame and record filters, practice controls, recruiting, Courtside and Signing Day reloads, skill purchases, transfer scouting, and roster cuts with save/reload.');
   } finally {
     await app.close();
     server.close();

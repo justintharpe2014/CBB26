@@ -1,4 +1,5 @@
 import { coachEffect } from './coach-skills.js';
+import { offseasonRoster } from './offseason-roster.js';
 
 export const ATTRIBUTES = ['shooting', 'finishing', 'passing', 'defense', 'rebounding'];
 export const PLAYER_STATS = ['games', 'starts', 'minutes', 'points', 'rebounds', 'assists', 'steals', 'blocks', 'turnovers',
@@ -14,12 +15,10 @@ export const statSheet = () => Object.fromEntries(PLAYER_STATS.map(stat => [stat
 
 export function recruitingNeeds(state, school) {
   const currentClass = state.recruits.filter(player => player.signedTo === school.id || player.committedTo === school.id);
-  const incoming = (state.portal?.players || []).filter(player => player.signedTo === school.id);
-  const departing = new Set((state.portal?.players || []).filter(player => player.source === school.id && player.signedTo).map(p => p.id));
+  const { returning, incoming } = offseasonRoster(school, state.portal);
   return Object.entries(NEEDS).map(([pos, target]) => {
-    const remaining = sum(school.roster, pos, p => p.year < 4 && !departing.has(p.id)) +
-      sum(currentClass, pos, () => true) + sum(incoming, pos, () => true);
-    const nextOpenings = sum(school.roster, pos, p => p.year === 3 && !departing.has(p.id)) + sum(incoming, pos, p => p.year === 3);
+    const remaining = sum(returning, pos, () => true) + sum(currentClass, pos, () => true) + sum(incoming, pos, () => true);
+    const nextOpenings = sum(returning, pos, p => p.year === 3) + sum(incoming, pos, p => p.year === 3);
     const immediate = Math.max(0, target - remaining);
     return { pos, immediate, future: Math.max(0, target - remaining + nextOpenings) - immediate };
   });
@@ -95,7 +94,8 @@ export function developPlayers(state, school, games) {
 export function snapshotPlayer(p) {
   return {
     id: p.id, name: p.name, pos: p.pos, year: p.year, overall: p.overall, potential: p.potential,
-    stats: { ...p.stats }, entry: p.entry, high: p.high && { ...p.high }, development: p.development || 0,
+    stats: { ...p.stats }, entry: p.entry, high: p.high && { ...p.high }, highOpponents: p.highOpponents && { ...p.highOpponents },
+    development: p.development || 0,
     offseasonGain: p.offseasonGain, trainingLog: p.trainingLog?.map(event => ({ ...event }))
   };
 }
@@ -146,6 +146,8 @@ export function playerCareer(state, id) {
     if (honor?.id === id || (!honor?.id && honor?.name === row.name && honor.school === row.school.name)) {
       put(row.season, 'Named Division ' + row.school.division + ' Player of the Year.');
     }
+    if (row.released) put(row.season, 'Released by ' + row.school.name + ' in the offseason.');
+    if (row.portalDeparture) put(row.season, 'Left ' + row.school.name + ' through the transfer portal.');
   });
   if (!active && latest.year === 4) put(latest.season, 'Graduated after completing college eligibility.');
   const high = Math.max(0, ...seasons.map(row => row.high?.points || 0));

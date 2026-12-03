@@ -1,4 +1,5 @@
 import { coachEffect } from './coach-skills.js';
+import { offseasonRoster } from './offseason-roster.js';
 
 export const RECRUIT_COSTS = { scout: 10, contact: 20, pitch: 25 };
 export const RECRUIT_PRIORITIES = {
@@ -50,8 +51,9 @@ export function schoolFit(school, player, state) {
   const approval = school.adApproval ?? 70;
   const talent = mean(school.roster.map(p => p.overall).sort((a, b) => b - a).slice(0, 7));
   const rate = school.wins + school.losses ? school.wins / (school.wins + school.losses) : school.prestige / 100;
-  const returning = player ? school.roster.filter(p => p.pos === player.pos && p.year < 4) : [];
-  const available = player ? returning.filter(p => p.overall >= player.expected).length : 0;
+  const depth = state?.phase === 'offseason' ? offseasonRoster(school, state.portal) : null;
+  const players = depth ? [...depth.returning, ...depth.incoming, ...school.signingClass] : school.roster.filter(p => p.year < 4);
+  const available = player ? players.filter(p => p.pos === player.pos && p.overall >= player.expected).length : 0;
   const attack = school.plan.offense === 'Shoot threes' ? 'shooting' : school.plan.offense === 'Attack the paint' ? 'finishing' : 'passing';
   const defense = school.plan.defense === 'Protect the rim' && ['PF', 'C'].includes(player?.pos) ? 'rebounding' : 'defense';
   const fit = player ? player.ratings[attack] * .64 + player.ratings[defense] * .36 + 11 : 75;

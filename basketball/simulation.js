@@ -4,6 +4,9 @@ import { awardRoundExperience, awardSeasonProgress, coachEffect, initializeSkill
 import { ATTRIBUTES, PLAYER_STATS, developPlayers, snapshotPlayer, statSheet } from './player-career.js';
 import { applyRecruitContact, priorityKeys, programCanRecruit, RECRUIT_PRIORITIES, schoolFit } from './recruiting-rules.js';
 import { advancePortal } from './transfer-portal.js';
+import { offseasonRoster } from './offseason-roster.js';
+import { changeCoachingJobs, initializeLeagueCoaches } from './hall-of-fame.js';
+import { collectGameHighs } from './player-records.js';
 export { RECRUIT_COSTS, RECRUIT_PRIORITIES, letter, schoolFit } from './recruiting-rules.js';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -65,6 +68,7 @@ export function createCareer({ coach, schoolId, mode, seed = Date.now() }) {
       seasons: [], signingClass: []
     };
   }
+  initializeLeagueCoaches(state);
   state.games = makeSchedule(state);
   state.recruits = makeRecruitClass(state);
   return state;
@@ -308,7 +312,7 @@ function recordGame(state, game, run) {
       const live = players.get(p.id);
       if (live) {
         for (const field of PLAYER_STATS) live.stats[field] = (live.stats[field] || 0) + (stats[field] || 0);
-        live.high = { points: Math.max(live.high?.points || 0, stats.points) };
+        collectGameHighs(live, stats, teams[1 - i].id);
       }
     }
   });
@@ -651,6 +655,7 @@ export function nextCareerGoal(state) {
 }
 
 function finishSeason(state) {
+  initializeLeagueCoaches(state);
   const school = currentSchool(state);
   const ourBracket = state.brackets['national-' + school.division];
   const season = {
@@ -694,7 +699,7 @@ function finishSeason(state) {
       (metClassRank ? 3 : -3) + (outcome.champion ? 6 : 0), 0, 100);
     t.prestige = clamp(t.prestige + clamp(Math.round((t.wins / Math.max(1, t.wins + t.losses) - .5) * 10) +
       (outcome.champion ? 3 : 0), -4, 6), 20, 99);
-    t.seasons.push({ year: state.year, wins: t.wins, losses: t.losses, ...outcome, goals,
+    t.seasons.push({ year: state.year, wins: t.wins, losses: t.losses, coachId: state.coachingLeague.assignments[t.id], ...outcome, goals,
       adApproval: t.adApproval, metWins, metPostseason, metClassRank, prestige: t.prestige,
       signing: { ...t.classRank, players: t.signingClass }, roster: t.roster.map(snapshotPlayer)
     });
@@ -710,9 +715,9 @@ function finishSeason(state) {
 export function startNextSeason(state, schoolId = state.coach.schoolId) {
   if (state.phase !== 'offseason' || (schoolId !== state.coach.schoolId && !state.offers.includes(schoolId))) return false;
   if (state.portal && !state.portal.closed) return false;
+  changeCoachingJobs(state, schoolId);
   const recruits = new Map(state.recruits.map(p => [p.id, p]));
   const transfers = (state.portal?.players || []).filter(p => p.signedTo);
-  const departures = new Set(transfers.map(p => p.id));
   const incoming = new Map();
   for (const p of transfers) {
     const rosterPlayer = teamOf(state, p.source).roster.find(player => player.id === p.id);
@@ -721,14 +726,14 @@ export function startNextSeason(state, schoolId = state.coach.schoolId) {
   }
   const previous = state.coach.schoolId;
   for (const school of Object.values(state.teams)) {
-    const veterans = [...school.roster.filter(p => p.year < 4 && !departures.has(p.id)),
+    const veterans = [...offseasonRoster(school, state.portal).returning,
       ...(incoming.get(school.id) || [])];
     const returning = veterans.map(p => {
       const bonus = school.id === previous ? Math.round(coachEffect(state.coach, 'growth', p.pos)) : 0;
       const gain = clamp(int(state, 1, 4) + Number(p.stats.minutes > 400) + bonus, 0, Math.max(0, p.potential - p.overall));
       return { ...p, year: p.year + 1, overall: p.overall + gain,
         ratings: Object.fromEntries(ATTRIBUTES.map(key => [key, clamp(p.ratings[key] + gain, 32, 99)])), stats: statSheet(),
-        offseasonGain: gain, development: 0, high: undefined, trainingLog: [] };
+        offseasonGain: gain, development: 0, high: undefined, highOpponents: undefined, released: undefined, trainingLog: [] };
     });
     for (const signee of school.signingClass) {
       const recruit = recruits.get(signee.id);
