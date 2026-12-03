@@ -1,10 +1,14 @@
 import { POSITIONS, ROSTER_LIMIT, TIERS, GAME_PLANS } from './league.js';
 import {
   createCareer, startingSchools, currentSchool, schoolSchedule, phaseLabel, currentGames, advance, standings,
-  rotation, teamRating, setStarter, setPlan, recruitAvailable, recruitAction, recruitVerdict, schoolFit, letter,
-  RECRUIT_COSTS, RECRUIT_PRIORITIES, nextCareerGoal, careerTier, startNextSeason, remainingScholarships,
+  rotation, teamRating, setStarter, setPlan, recruitAvailable, recruitAction, recruitVerdict,
+  nextCareerGoal, careerTier, startNextSeason, remainingScholarships,
   COURTSIDE_CALLS, startCourtside, courtsideMoment, callCourtside, simCourtside, finishCourtside
 } from './simulation.js';
+import { COACH_EFFECTS, SKILL_GROUPS, SKILL_TREES, coachLevel, coachProgress, maxArcadeSkills, upgradeCoach, upgradeInfo } from './coach-skills.js';
+import { TRAINING_GROUPS, TRAINING_SLOTS, playerCareer, recruitingNeeds, removeTraining, setAutoTraining, setTraining, trainingPlans } from './player-career.js';
+import { RECRUIT_COSTS, RECRUIT_PRIORITIES, letter, openRecruitment, pitchDetails, recruitingCost, revealedPriorities, schoolFit } from './recruiting-rules.js';
+import { PORTAL_WEEKS, advancePortal, openPortal, portalAction, portalAvailable, portalRoom } from './transfer-portal.js';
 import { athleticDirectorGoals, postseasonGoalLabel, schoolRecords, recordChase } from './programs.js';
 import { loadCareer, storeCareer } from './storage.js';
 
@@ -13,23 +17,27 @@ const navigation = document.getElementById('navigation');
 const dialog = document.getElementById('dialog');
 const saveStatus = document.getElementById('save-status');
 const views = { Office: office, Schedule: schedule, Roster: roster, Recruiting: recruiting, Rankings: rankings,
-  Career: career, 'Program History': programHistory };
-const screens = Object.keys(views);
+  Career: career, 'Program History': programHistory, 'Coach Skills': coachSkills, Development: development };
+const subviews = { 'Coach Skills': 'Career', Development: 'Roster' };
+const screens = Object.keys(views).filter(screen => !subviews[screen]);
 let state = null;
 let view = 'Office';
 let saveQueue = Promise.resolve();
 let revision = 0;
 let startDivision = 'II';
 let rosterYear = null;
+let rosterSchool = '';
 let rankingDivision = '';
 let rankingConference = '';
 let recruitPosition = '';
 let recruitSearch = '';
-let offersOnly = false;
+let recruitFilter = '';
 let bracketChoice = '';
 let recruitBoard = '';
 let signingYear = null;
 let historySchool = '';
+let openSkillTree = 'Recruiter';
+let showUninterested = false;
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g,
   character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
@@ -37,10 +45,12 @@ const teamName = id => state.teams[id]?.name || 'TBD';
 const current = () => currentSchool(state);
 const record = school => school.wins + '–' + school.losses;
 const perGame = (p, key) => ((p.stats[key] || 0) / Math.max(1, p.stats.games)).toFixed(1);
+const shotPercent = (made, attempts) => attempts ? (100 * made / attempts).toFixed(1) + '%' : '—';
 const seasonLabel = year => String(year) + '–' + String(year + 1).slice(-2);
 const opponentId = (game, schoolId) => game.a === schoolId ? game.b : game.a;
 const perTeamGame = (school, stat) => school[stat] / Math.max(1, school.wins + school.losses);
 const scoring = (school, stat) => perTeamGame(school, stat).toFixed(1);
+const capitalize = value => value[0].toUpperCase() + value.slice(1);
 const button = (label, action, id = '', variant = '', disabled = false) =>
   `<button type="button" class="${variant}" data-action="${action}" data-id="${esc(id)}" ${disabled ? 'disabled' : ''}>${label}</button>`;
 const go = (screen, label = screen) => button(label, 'view', screen);
@@ -61,16 +71,18 @@ function render() {
   const welcome = !state || view === 'New Career';
   navigation.hidden = welcome;
   if (!welcome) {
-    const links = screens.map(screen => `<button data-action="view" data-id="${screen}" ${screen === view ? 'aria-current="page"' : ''}>${screen}</button>`).join('');
+    const section = subviews[view] || view;
+    const links = screens.map(screen => `<button data-action="view" data-id="${screen}" ${screen === section ? 'aria-current="page"' : ''}>${screen}</button>`).join('');
     navigation.innerHTML = `<div class="shell nav-inner">${links}</div><label class="shell nav-select">
       Go to <select aria-label="Dynasty screen" data-choice="screen">${screens.map(screen =>
-        `<option ${screen === view ? 'selected' : ''}>${screen}</option>`).join('')}</select></label>`;
+        `<option ${screen === section ? 'selected' : ''}>${screen}</option>`).join('')}</select></label>`;
   }
   main.innerHTML = welcome ? startMarkup() : views[view]();
 }
 
 function selectView(screen) {
-  if (!screens.includes(screen) && screen !== 'New Career') return;
+  if (!Object.hasOwn(views, screen) && screen !== 'New Career') return;
+  if (screen !== 'Roster') rosterSchool = '';
   view = screen;
   render();
   window.scrollTo(0, 0);
@@ -99,6 +111,8 @@ function startMarkup() {
     </div></fieldset>
     <div class="start-fields"><label>Coach name<input name="coach" maxlength="42" required placeholder="Enter your name" autocomplete="off"></label>
       <label>Starting school<select name="school" required>${schoolOptions(startDivision)}</select></label></div>
+    <label>Progression mode<select name="mode"><option value="simulation">Simulation · Earn Coach Points</option>
+      <option value="arcade">Arcade · Unlimited Coach Points</option></select></label>
     <button type="submit" class="primary">Begin Coaching Career <span aria-hidden="true">→</span></button>
     <p class="error" id="setup-error" hidden></p>
   </form></section>`;
@@ -234,47 +248,143 @@ function bracketMarkup(bracket, brackets) {
 }
 
 function roster() {
-  const school = current();
-  const years = [...new Set([state.year, ...school.seasons.map(season => season.year)])].sort((a, b) => b - a);
+  const school = state.teams[rosterSchool] || current();
+  const ourSchool = school.id === state.coach.schoolId;
+  const years = [...new Set([...(ourSchool ? [state.year] : []), ...school.seasons.map(season => season.year)])].sort((a, b) => b - a);
   const year = years.includes(rosterYear) ? rosterYear : years[0];
   const archive = school.seasons.find(season => season.year === year);
   const players = (archive?.roster || school.roster).slice().sort((a, b) => b.stats.points - a.stats.points || (b.overall || 0) - (a.overall || 0));
   const playersInRotation = rotation(school);
   const minutes = new Map(playersInRotation.map(({ p, minutes }) => [p.id, minutes]));
-  return `<div class="heading"><div><h2>Roster &amp; Player Stats</h2><p>${esc(school.name)} · ${school.roster.length}/${ROSTER_LIMIT} roster spots</p></div>
-    <label>Season<select data-choice="roster-year">${years.map(option =>
-      `<option value="${option}" ${option === year ? 'selected' : ''}>${seasonLabel(option)}</option>`).join('')}</select></label></div>
+  return `<div class="heading"><div><h2>Roster &amp; Player Stats</h2><p>${esc(school.name)} · ${archive ? players.length + ' players' : school.roster.length + '/' + ROSTER_LIMIT + ' roster spots'}</p></div>
+    <div class="controls">${ourSchool ? go('Development', 'Player Development') : go('Program History')}<label>Season<select aria-label="Roster season" data-choice="roster-year">${years.map(option =>
+      `<option value="${option}" ${option === year ? 'selected' : ''}>${seasonLabel(option)}</option>`).join('')}</select></label></div></div>
     ${!archive ? `<section class="card"><h3>Starting five</h3><div class="roster-grid">
       ${POSITIONS.map((pos, index) => `<label>${pos}<select aria-label="${pos} starter" data-choice="starter" data-id="${pos}">
         <option value="" disabled ${playersInRotation[index]?.p.pos !== pos ? 'selected' : ''}>No natural starter</option>
         ${school.roster.filter(p => p.pos === pos).sort((a,b) => b.overall - a.overall).map(p =>
           `<option value="${p.id}" ${playersInRotation[index]?.p.id === p.id ? 'selected' : ''}>${esc(p.name)} · ${p.overall}</option>`).join('')}
       </select></label>`).join('')}</div></section>` : ''}
-    <div class="table-wrap"><table aria-label="Player season stats"><thead><tr><th>Player</th><th>Pos</th>${archive ? '' : '<th>OVR</th><th>Rotation</th>'}<th>G</th><th>PPG</th><th>RPG</th><th>APG</th><th>SPG</th><th>BPG</th></tr></thead>
-      <tbody>${players.map(p => `<tr><th scope="row">${archive ? esc(p.name) : button(esc(p.name), 'player', p.id)}</th><td>${p.pos}</td>
+    <div class="table-wrap"><table aria-label="Player season stats"><thead><tr><th>Player</th><th>Pos</th>${archive ? '' : '<th>OVR</th><th>Rotation</th>'}<th>G</th><th>PPG</th><th>RPG</th><th>APG</th><th>SPG</th><th>BPG</th><th>FG%</th></tr></thead>
+      <tbody>${players.map(p => `<tr><th scope="row">${p.id ? button(esc(p.name), 'player', p.id) : esc(p.name)}</th><td>${p.pos}</td>
         ${archive ? '' : `<td>${p.overall}</td><td>${minutes.get(p.id) ? minutes.get(p.id) + ' min' : 'Reserve'}</td>`}
         <td>${p.stats.games}</td><td>${perGame(p, 'points')}</td><td>${perGame(p, 'rebounds')}</td><td>${perGame(p, 'assists')}</td>
-        <td>${perGame(p, 'steals')}</td><td>${perGame(p, 'blocks')}</td></tr>`).join('')}</tbody></table></div>`;
+        <td>${perGame(p, 'steals')}</td><td>${perGame(p, 'blocks')}</td><td>${shotPercent(p.stats.fgm, p.stats.fga)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+function development() {
+  const school = current();
+  const disabled = state.phase === 'offseason' || Boolean(state.courtside);
+  const plans = trainingPlans(school);
+  const eligible = school.roster.filter(p => p.overall < p.potential).sort((a, b) => a.pos.localeCompare(b.pos) || b.overall - a.overall);
+  return `<div class="heading"><div><h2>Player Development</h2><p>${esc(school.name)} · Three slots on offense and three on defense</p></div>${go('Roster', 'Roster &amp; Stats')}</div>
+    <section class="card"><label class="check-choice"><input type="checkbox" data-choice="auto-training" ${school.autoTraining !== false ? 'checked' : ''} ${disabled ? 'disabled' : ''}>
+      Let staff fill unused slots</label><p class="muted small">Training advances after each round your team plays. Gains respect each player’s potential.</p>
+      ${disabled ? '<p class="muted small">Edit plans between active games during the season.</p>' : ''}</section>
+    <div class="office-grid development-grid">${Object.entries(TRAINING_GROUPS).map(([group, focuses]) => {
+      const unit = plans.filter(plan => plan.group === group);
+      return `<section class="card"><h2>${group} · ${unit.length}/${TRAINING_SLOTS}</h2>
+        ${unit.length ? `<ul class="list">${unit.map(plan => {
+          const p = school.roster.find(player => player.id === plan.id);
+          const target = p.overall >= 85 ? 84 : 60;
+          return `<li><div class="row"><div><strong>${esc(p.name)}</strong><p class="muted small">${p.pos} · ${capitalize(plan.focus)} · ${plan.auto ? 'Staff' : 'Manual'}</p></div>
+            ${button('Remove', 'training-remove', p.id, '', disabled)}</div>
+            <progress value="${plan.progress}" max="${target}" aria-label="${esc(p.name)} training progress"></progress>
+            <small>${plan.progress.toFixed(0)} / ${target} progress · ${p.development || 0} OVR gained this season</small></li>`;
+        }).join('')}</ul>` : '<p class="muted">Open training slots.</p>'}
+        <form class="training-form controls" data-group="${group}">
+          <label>Player<select name="player" required aria-label="${group} training player" ${disabled ? 'disabled' : ''}>
+            ${eligible.map(p => `<option value="${p.id}">${esc(p.name)} · ${p.pos}</option>`).join('')}</select></label>
+          <label>Focus<select name="focus" aria-label="${group} training focus" ${disabled ? 'disabled' : ''}>
+            ${focuses.map(focus => `<option value="${focus}">${capitalize(focus)}</option>`).join('')}</select></label>
+          <button ${disabled || !eligible.length ? 'disabled' : ''}>Save ${group} Plan</button>
+          <small class="error" role="status"></small>
+        </form></section>`;
+    }).join('')}</div>`;
+}
+
+function coachSkills() {
+  const progress = coachProgress(state.coach);
+  const arcade = progress.mode === 'arcade';
+  return `<div class="heading"><div><h2>Coach Skills</h2><p>Level ${coachLevel(progress)} · ${arcade ? 'Arcade · Unlimited CP' : progress.points + ' Coach Points'}</p></div>
+    ${go('Career', 'Coaching Résumé')}</div><div class="stack">
+    <section class="card"><p>${arcade ? 'Every tree and tier is free in Arcade.' : 'Earn XP through games, plus bonus Coach Points for completed seasons and postseason results.'}</p>
+      ${arcade ? `<div class="actions">${button('Max All Skills', 'skills-max', '', 'primary')}</div>`
+    : `<p class="muted small">${progress.xp % 100} / 100 XP to next level${progress.rewards.length ? ' · Last season +' + progress.rewards.at(-1).points + ' CP' : ''}</p>`}</section>
+    ${Object.entries(SKILL_TREES).map(([tree, config]) => `<details class="card skill-tree" data-tree="${tree}" ${openSkillTree === tree ? 'open' : ''}>
+      <summary>${tree}</summary><p class="muted small">${Object.keys(config.effects).map(effect => COACH_EFFECTS[effect]).join(' · ')}</p>
+      ${config.parents ? `<p class="muted small">Builds on ${config.parents.join(' + ')}</p>` : ''}
+      <ul class="list">${SKILL_GROUPS.map(group => {
+        const upgrade = upgradeInfo(progress, tree, group);
+        return `<li class="row"><div><strong>${group}</strong><p class="muted small">Tier ${upgrade.tier}/4${!upgrade.unlocked ? ' · ' + upgrade.requirement : ''}</p></div>
+          ${button(upgrade.tier >= 4 ? 'Maxed' : upgrade.cost ? 'Upgrade · ' + upgrade.cost + ' CP' : 'Upgrade · Free',
+            'skill-buy', tree + '|' + group, '', !upgrade.available)}</li>`;
+      }).join('')}</ul></details>`).join('')}</div>`;
 }
 
 function recruiting() {
   const school = current();
   const off = state.phase === 'offseason';
-  const board = off && recruitBoard !== 'rankings' ? 'committed' : recruitBoard || 'active';
+  const board = off && !['rankings', 'portal'].includes(recruitBoard) ? 'committed' : recruitBoard || 'active';
   return `<div class="heading"><div><h2>Recruiting</h2><p>${off ? 'Signing Day · ' + school.signingClass.length + ' signees'
     : state.hours + ' hours · ' + state.recruits.filter(r => r.offered && recruitAvailable(state, r)).length + ' offers · ' +
       remainingScholarships(state) + ' projected openings'}</p></div></div>
     <div class="controls board-tabs" aria-label="Recruiting views">
-      ${Object.entries({ active: 'Prospects', committed: 'Committed &amp; Signed', rankings: 'Class Rankings' })
-        .filter(([id]) => !off || id !== 'active').map(([id, label]) =>
+      ${Object.entries({ active: 'Prospects', committed: 'Committed &amp; Signed', rankings: 'Class Rankings', portal: 'Transfer Portal' })
+        .filter(([id]) => off ? id !== 'active' : id !== 'portal').map(([id, label]) =>
           `<button data-action="recruit-board" data-id="${id}" aria-pressed="${board === id}">${label}</button>`).join('')}
     </div>
-    ${board === 'rankings' ? signingRankings(school) : board === 'committed' ? committedClass(school, off) : `
-    <div class="controls"><label>Position<select data-choice="recruit-position"><option value="">All positions</option>
+    ${board === 'rankings' ? signingRankings(school) : board === 'committed' ? committedClass(school, off)
+      : board === 'portal' ? portalBoard(school) : `${recruitNeedsPanel(school)}${schoolGrades(school)}${recruitFilters()}
+        <div id="recruit-results">${recruitRows()}</div>`}`;
+}
+
+function schoolGrades(school) {
+  const grades = schoolFit(school, null, state);
+  return `<details class="card recruit-needs"><summary>School Grades</summary><dl class="rating-line">${Object.keys(grades)
+    .filter(key => key !== 'minutes' && key !== 'fit').map(key =>
+      `<dt>${RECRUIT_PRIORITIES[key]}</dt><dd><strong>${letter(grades[key])}</strong></dd>`).join('')}</dl>
+    <p class="muted small">Playing time and scheme fit are graded on each prospect’s card.</p></details>`;
+}
+
+function recruitNeedsPanel(school) {
+  const rows = recruitingNeeds(state, school);
+  return `<section class="card recruit-needs"><h3>Recruiting needs</h3><div class="need-groups">
+    ${[['immediate', 'Immediate', 'After seniors leave'], ['future', 'Near future', 'Additional spots after juniors leave']].map(([key, label, detail]) => {
+      const needs = rows.filter(row => row[key]).sort((a, b) => b[key] - a[key]);
+      return `<div><strong>${label}</strong><p class="muted small">${detail}</p>
+        <div class="need-buttons">${needs.map(row => button(row.pos + ' · ' + row[key], 'recruit-need', row.pos)).join('') ||
+          '<p class="muted small">Covered</p>'}</div></div>`;
+    }).join('')}</div></section>`;
+}
+
+function recruitFilters() {
+  return `<div class="controls"><label>Position<select aria-label="Recruit position" data-choice="recruit-position"><option value="">All positions</option>
       ${POSITIONS.map(pos => `<option ${pos === recruitPosition ? 'selected' : ''}>${pos}</option>`).join('')}</select></label>
       <label>Search players<input type="search" data-choice="recruit-search" value="${esc(recruitSearch)}" placeholder="Player name"></label>
-      <button data-action="filter-offers" aria-pressed="${offersOnly}">${offersOnly ? 'Show All Prospects' : 'Show Offers'}</button></div>
-    <div id="recruit-results">${recruitRows()}</div>`}`;
+      ${[['targeted', 'Targets'], ['offered', 'Offers']].map(([key, label]) => `<button data-action="filter-prospects" data-id="${key}"
+        aria-pressed="${recruitFilter === key}">${recruitFilter === key ? 'Show All Prospects' : 'Show ' + label}</button>`).join('')}
+      <label class="check-choice"><input type="checkbox" data-choice="show-uninterested" ${showUninterested ? 'checked' : ''}>
+        Show prospects outside your reach</label></div>`;
+}
+
+function portalBoard(school) {
+  const portal = state.portal;
+  if (!portal) return `<section class="card"><h2>Transfer Portal</h2>
+    <p>Recruit players with eligibility left in a four-week offseason window. Transfers join your current school.</p>
+    <div class="actions">${button('Open Transfer Portal', 'portal-open', '', 'primary')}</div></section>`;
+  const news = portal.players.filter(p => p.signedTo === school.id || (p.source === school.id && p.signedTo) || p.offered || p.targeted);
+  if (portal.closed) return `<section class="card"><h2>Portal results</h2>
+    ${news.length ? `<ul class="list">${news.map(p => `<li><strong>${esc(p.name)}</strong> · ${p.pos} ·
+      ${p.signedTo ? 'Signed with ' + esc(teamName(p.signedTo)) : 'Stayed at ' + esc(teamName(p.source))}</li>`).join('')}</ul>`
+    : '<p>No moves involved your school.</p>'}<div class="actions">${go('Career', 'Review Offseason')}</div></section>`;
+  const entering = portal.players.filter(p => p.source === school.id);
+  return `<div class="heading"><div><h2>Portal week ${portal.week} of ${PORTAL_WEEKS}</h2>
+    <p>${portal.hours} hours · ${portalRoom(school, portal)} scholarships open</p></div>
+    ${button(portal.week === PORTAL_WEEKS ? 'Close Portal &amp; Resolve Offers' : 'Sim Portal Week', 'portal-advance', '', 'primary')}</div>
+    ${entering.length ? `<details class="card recruit-needs"><summary>Your players in the portal (${entering.length})</summary>
+      <p class="muted small">${entering.map(p => esc(p.name) + ' (' + p.pos + ')').join(' · ')}. Players with no offer return.</p></details>` : ''}
+    ${recruitNeedsPanel(school)}${recruitFilters()}<div id="recruit-results">${recruitRows(true)}</div>`;
 }
 
 function committedClass(school, offseason) {
@@ -314,15 +424,20 @@ function signingRankings(school) {
       <th scope="row">${esc(team.name)}</th><td>${result.players.length}</td><td>${result.points}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
-function recruitRows() {
+function recruitRows(portal = false) {
   const query = recruitSearch.trim().toLowerCase();
-  const matches = state.recruits.filter(r => recruitAvailable(state, r) && (!recruitPosition || r.pos === recruitPosition) &&
-    (!offersOnly || r.offered) && r.name.toLowerCase().includes(query));
+  const pool = portal ? state.portal.players : state.recruits;
+  const available = portal ? portalAvailable : recruitAvailable;
+  const matches = pool.filter(r => !r.signedTo && !r.committedTo && (!portal || r.source !== state.coach.schoolId) &&
+    (showUninterested || available(state, r)) && (!recruitPosition || r.pos === recruitPosition) &&
+    (!recruitFilter || r[recruitFilter]) && r.name.toLowerCase().includes(query));
   return `<p class="muted">${matches.length} matching prospects${matches.length > 30 ? ' · first 30 shown' : ''}</p>
     <div class="recruit-grid">${matches.slice(0, 30).map(r => `<article class="card"><h3>${esc(r.name)}</h3>
-      <p>${r.pos} · <span class="rank-stars">${'★'.repeat(r.stars)}</span> · #${r.rank}</p>
-      <p>${r.scout >= 50 ? r.overall + ' OVR · ' : ''}${r.scout === 100 ? recruitVerdict(r) + ' · ' : ''}${r.offered ? 'Offered' : r.interest + ' interest'}</p>
-      ${button('Scout Card', 'recruit', r.id)}</article>`).join('')}</div>`;
+      <p>${r.pos} · <span class="rank-stars">${'★'.repeat(r.stars)}</span> · #${r.rank}${portal ? ' · ' + esc(teamName(r.source)) : ''}</p>
+      <p>${r.scout >= 70 ? r.overall + ' OVR · ' : ''}${r.scout === 100 ? recruitVerdict(r) + ' · ' : ''}
+        ${r.offered ? 'Offered' : r.targeted ? 'Target' : !available(state, r) ? 'Outside your recruiting reach' :
+          openRecruitment(r) && r.stars >= 3 ? 'Open Recruitment' : r.interest + ' interest'}</p>
+      ${button('Scout Card', portal ? 'portal-recruit' : 'recruit', r.id, '', !available(state, r))}</article>`).join('')}</div>`;
 }
 
 function rankings() {
@@ -361,9 +476,10 @@ function programHistory() {
           if (y.champion ?? coached?.champion) titles.push('National champion');
           else if (y.nationalBid ?? coached?.nationalBid) titles.push('National tournament · ' + (y.nationalWins ?? coached.nationalWins) + ' wins');
           if (y.signing?.rank) titles.push('Signing class #' + y.signing.rank);
-          return `<li><strong>${seasonLabel(y.year)} · ${y.wins}–${y.losses}</strong>
+          return `<li class="row"><div><strong>${seasonLabel(y.year)} · ${y.wins}–${y.losses}</strong>
             ${titles.length ? `<p>${titles.join(' · ')}</p>` : ''}
-            ${y.prestige ? `<p class="muted small">Prestige ${y.prestige}${coached ? ' · Coach ' + esc(state.coach.name) : ''}</p>` : ''}</li>`;
+            ${y.prestige ? `<p class="muted small">Prestige ${y.prestige}${coached ? ' · Coach ' + esc(state.coach.name) : ''}</p>` : ''}</div>
+            ${button('Season Roster', 'season-roster', school.id + '|' + y.year)}</li>`;
         }).join('')}</ul>` : '<p>Your dynasty has yet to complete a season.</p>'}</section>
     </div>`;
 }
@@ -372,17 +488,19 @@ function career() {
   const school = current();
   const off = state.phase === 'offseason';
   const years = state.coach.seasons.slice().reverse();
+  const progress = coachProgress(state.coach);
   return `<div class="heading"><div><h2>Coaching Career</h2><p>Coach ${esc(state.coach.name)} · ${esc(school.name)} head coach</p></div>
     ${button('New Career', 'view', 'New Career')}</div>
     <div class="stack">
       <section class="card"><h2>Career ladder</h2><p><strong>${TIERS[careerTier(state)]}</strong> · Highest eligible job tier</p>
-        <p>${esc(nextCareerGoal(state))}</p></section>
+        <p>${esc(nextCareerGoal(state))}</p><div class="actions">${go('Coach Skills', 'Coach Skills · Level ' + coachLevel(progress))}</div></section>
       ${off ? `<section class="card"><h2>Offseason jobs</h2>
         ${state.offers.length ? `<ul class="list">${state.offers.map(id => { const t = state.teams[id];
           return `<li class="row"><div><strong>${esc(t.name)}</strong><br><small>${TIERS[t.tier]} · ${esc(t.conference)} · ${record(t)} last season</small></div>
-            ${button('Accept Job', 'next', t.id)}</li>`;
+            ${button('Accept Job', 'next', t.id, '', Boolean(state.portal && !state.portal.closed))}</li>`;
         }).join('')}</ul>` : '<p>No outside offers this offseason.</p>'}
-        <div class="actions">${button('Stay &amp; Start Next Season', 'next', school.id, 'primary')}${go('Recruiting', 'Signing Class')}</div></section>` : ''}
+        <div class="actions">${button('Stay &amp; Start Next Season', 'next', school.id, 'primary', Boolean(state.portal && !state.portal.closed))}
+          ${go('Recruiting', 'Signing Class')}${button('Transfer Portal', 'show-portal')}</div></section>` : ''}
       <section class="card"><h2>Coaching Résumé</h2>
         ${years.length ? `<ul class="list">${years.map(y => `<li><strong>${seasonLabel(y.year)} · ${esc(y.name)}</strong>
           <p>${y.wins}–${y.losses} · Division ${y.division}${y.conferenceTitle ? ' · Conference champion' : ''}${y.nationalBid ? ' · ' + y.nationalWins + ' national tournament wins' : ''}
@@ -444,37 +562,71 @@ function openBox(id) {
 }
 
 function openPlayer(id) {
-  const p = current().roster.find(player => player.id === id);
-  if (!p) return;
-  openDialog(p.name, `<p>${p.pos} · Year ${p.year} · ${p.overall} OVR · ${p.potential} Potential</p>
-    <dl class="rating-line">${Object.entries(p.ratings).map(([skill, rating]) =>
-      `<dt>${skill[0].toUpperCase() + skill.slice(1)}</dt><dd><strong>${rating}</strong></dd>`).join('')}</dl>`);
+  const profile = playerCareer(state, id);
+  if (!profile) return;
+  const { player: p, school, seasons, totals, high, story } = profile;
+  openDialog(p.name, `<p>${p.pos} · ${esc(school.name)}${p.year ? ' · Year ' + p.year : ''}${p.overall ? ' · ' + p.overall + ' OVR' : ''}${p.potential ? ' · ' + p.potential + ' Potential' : ''}</p>
+    <div class="profile-metrics">${metric('Career points', totals.points)}${metric('Rebounds', totals.rebounds)}
+      ${metric('Assists', totals.assists)}${metric('Game high', high || '—')}</div>
+    <h3>Season-by-season</h3><div class="table-wrap profile-table">
+      <table aria-label="Player career stats"><thead><tr><th>Season</th><th>School</th><th>OVR</th><th>G</th><th>Starts</th><th>PPG</th><th>RPG</th><th>APG</th>
+        <th>SPG</th><th>BPG</th><th>FG%</th><th>3P%</th><th>FT%</th></tr></thead><tbody>
+        ${[...seasons, { stats: { ...totals, starts: seasons.every(row => Number.isFinite(row.stats.starts)) ? totals.starts : null } }].map(row => `<tr><th scope="row">${row.season ? seasonLabel(row.season) : 'Career'}</th>
+          <td>${esc(row.school?.name || 'Total')}</td><td>${row.overall || '—'}</td><td>${row.stats.games}</td><td>${row.stats.starts ?? '—'}</td>
+          ${['points', 'rebounds', 'assists', 'steals', 'blocks'].map(key => '<td>' + perGame(row, key) + '</td>').join('')}
+          <td>${shotPercent(row.stats.fgm, row.stats.fga)}</td><td>${shotPercent(row.stats.threes, row.stats.threeAtt)}</td>
+          <td>${shotPercent(row.stats.ftm, row.stats.fta)}</td></tr>`).join('')}</tbody></table></div>
+    <h3>Career story</h3><ul class="list">${story.map(event => `<li><strong>${seasonLabel(event.season)}</strong> · ${esc(event.detail)}</li>`).join('')}</ul>
+    ${p.ratings ? `<details class="card"><summary>Skill ratings</summary><dl class="rating-line">${Object.entries(p.ratings).map(([skill, rating]) =>
+      `<dt>${capitalize(skill)}</dt><dd><strong>${rating}</strong></dd>`).join('')}</dl></details>` : ''}`);
 }
 
-function openRecruit(id) {
-  const p = state.recruits.find(recruit => recruit.id === id);
-  if (!p || !recruitAvailable(state, p)) return;
+function openRecruit(id, portal = false) {
+  const pool = portal ? state.portal?.players || [] : state.recruits;
+  const p = pool.find(recruit => recruit.id === id);
+  if (!p || !(portal ? portalAvailable(state, p) : recruitAvailable(state, p))) return;
   const school = current();
-  const fit = schoolFit(school, p);
-  const hours = state.hours;
-  const slot = state.phase + ':' + (state.phase === 'regular' ? state.week : state.round);
-  openDialog(p.name, `<p>${p.pos} · <span class="rank-stars">${'★'.repeat(p.stars)}</span> · National #${p.rank}</p>
-    <p>${p.scout}% scouted · ${p.interest} interest${p.scout >= 50 ? ' · ' + p.overall + ' OVR' : ''}
+  const fit = schoolFit(school, p, state);
+  const hours = portal ? state.portal.hours : state.hours;
+  const slot = portal ? 'portal:' + state.portal.week : state.phase + ':' + (state.phase === 'regular' ? state.week : state.round);
+  const cost = recruitingCost(state, p, 'scout');
+  const reveal = revealedPriorities(p);
+  const grades = [...reveal, ...Object.keys(RECRUIT_PRIORITIES).filter(key => !reveal.includes(key))];
+  const activeOffers = pool.filter(r => r.offered && (portal ? portalAvailable(state, r) : recruitAvailable(state, r))).length;
+  const openings = portal ? portalRoom(school, state.portal) : remainingScholarships(state);
+  const competitors = p.competition?.filter(bid => bid.schoolId !== school.id).sort((a, b) => b.interest - a.interest).slice(0, 3);
+  const action = key => portal ? 'portal-' + key : key;
+  openDialog(p.name, `<p>${p.pos} · <span class="rank-stars">${'★'.repeat(p.stars)}</span> ·
+      ${portal ? 'Portal #' + p.rank + ' · ' + esc(teamName(p.source)) + ' · ' + (4 - p.year) + ' seasons left' : 'National #' + p.rank}</p>
+    <p>${p.scout}% scouted · ${p.interest} interest${p.scout >= 70 ? ' · ' + p.overall + ' OVR' : ''}
       ${p.scout === 100 ? ' · ' + p.potential + ' Potential · <strong>' + recruitVerdict(p) + '</strong>' : ''}</p>
+    ${p.scout >= 35 && competitors?.length ? `<p class="muted small">Other schools · ${competitors.map(bid => esc(teamName(bid.schoolId))).join(' · ')}</p>` : ''}
     <dl class="rating-line">${Object.entries(p.ratings).map(([skill, rating], index) =>
-      `<dt>${skill[0].toUpperCase() + skill.slice(1)}</dt><dd>${p.scout === 100 || (p.scout >= 50 && index < 3) ? rating : '—'}</dd>`).join('')}</dl>
-    <p>Top priority · <strong>${p.scout >= 50 ? RECRUIT_PRIORITIES[p.priority] : 'Unknown'}</strong></p>
+      `<dt>${capitalize(skill)}</dt><dd>${index < revealedRatingCount(p.scout) ? rating : '—'}</dd>`).join('')}</dl>
     <div class="actions">
-      ${button('Scout · 10h', 'scout', id, '', hours < RECRUIT_COSTS.scout || p.scout === 100)}
-      ${button('Contact · 20h', 'contact', id, '', hours < RECRUIT_COSTS.contact)}
-      ${button(p.offered ? 'Withdraw Offer' : 'Offer Scholarship', 'offer', id, '', !p.offered &&
-        state.recruits.filter(r => r.offered && recruitAvailable(state, r)).length >= remainingScholarships(state) + 2)}
+      ${button('Scout · ' + cost + 'h', action('scout'), id, '', hours < cost || p.scout === 100)}
+      ${button('Contact · 20h', action('contact'), id, '', hours < RECRUIT_COSTS.contact)}
+      ${button(p.targeted ? 'Remove Target' : 'Add Target', action('target'), id)}
+      ${button(p.offered ? 'Withdraw Offer' : 'Offer Scholarship', action('offer'), id, '',
+        !p.offered && (activeOffers >= openings + 2 || (portal && !openings)))}
     </div>
-    ${p.scout >= 50 ? `<div class="actions"><label>School grade to pitch<select id="pitch-grade">
-      ${Object.entries(RECRUIT_PRIORITIES).map(([key, label]) =>
-        `<option value="${key}" ${p.priority === key ? 'selected' : ''}>${label} · ${letter(fit[key])}</option>`).join('')}
-      </select></label>${button(p.lastPitch === slot ? 'Pitched this round' : 'Pitch · 35h', 'pitch', id, '', hours < RECRUIT_COSTS.pitch || p.lastPitch === slot)}</div>` : ''}`);
+    <details class="card recruit-fit" ${reveal.length ? 'open' : ''}><summary>School Fit</summary>
+      <dl class="rating-line">${[0, 1, 2].map(index => `<dt>Priority ${index + 1}${reveal[index] ? ' · ' + RECRUIT_PRIORITIES[reveal[index]] : ''}</dt>
+        <dd>${reveal[index] ? letter(fit[reveal[index]]) : 'Unknown'}</dd>`).join('')}</dl>
+      ${p.pitchReport ? `<p role="status">Last pitch · ${RECRUIT_PRIORITIES[p.pitchReport.key]} (${p.pitchReport.grade}) ·
+        +${p.pitchReport.influence} interest · +${p.pitchReport.bonus} priority bonus</p>` : ''}
+      ${reveal.length ? `<div class="actions"><label>School grade to pitch<select id="pitch-grade" aria-label="School grade to pitch">
+        ${grades.map(key => {
+          const bonus = pitchDetails(state, school, p, key, fit).bonus;
+          return `<option value="${key}" ${p.pitchReport?.key === key ? 'selected' : ''}>
+            ${RECRUIT_PRIORITIES[key]} · ${letter(fit[key])}${bonus ? ' · +' + bonus + ' bonus' : ''}</option>`;
+        }).join('')}</select></label>${button(p.lastPitch === slot ? 'Pitched this round' : 'Pitch School Grade · 25h',
+          action('pitch'), id, '', hours < RECRUIT_COSTS.pitch || p.lastPitch === slot)}</div>`
+        : '<p class="muted small">Scout to reveal priorities and unlock school grade pitches.</p>'}
+    </details>`);
 }
+
+const revealedRatingCount = progress => progress >= 100 ? 5 : progress >= 70 ? 4 : progress >= 35 ? 2 : 0;
 
 document.addEventListener('click', event => {
   const control = event.target.closest('button[data-action]');
@@ -485,14 +637,60 @@ document.addEventListener('click', event => {
   if (action === 'close') return dialog.close();
   if (action === 'box') return openBox(id);
   if (action === 'player') return openPlayer(id);
+  if (action === 'season-roster') {
+    const [school, year] = id.split('|');
+    rosterSchool = school;
+    rosterYear = Number(year);
+    return selectView('Roster');
+  }
   if (action === 'recruit') return openRecruit(id);
+  if (action === 'portal-recruit') return openRecruit(id, true);
+  if (action === 'skill-buy') {
+    const [tree, group] = id.split('|');
+    if (upgradeCoach(state.coach, tree, group)) {
+      openSkillTree = tree;
+      persist();
+      render();
+    }
+    return;
+  }
+  if (action === 'skills-max' && maxArcadeSkills(state.coach)) {
+    persist();
+    render();
+    return;
+  }
+  if (action === 'training-remove' && removeTraining(state, id)) {
+    persist();
+    render();
+    return;
+  }
+  if (action === 'show-portal') {
+    recruitBoard = 'portal';
+    return selectView('Recruiting');
+  }
+  if ((action === 'portal-open' && openPortal(state)) || (action === 'portal-advance' && advancePortal(state))) {
+    persist();
+    render();
+    return;
+  }
   if (action === 'show-class-rankings') {
     recruitBoard = 'rankings';
     return selectView('Recruiting');
   }
   if (action === 'recruit-board') {
     recruitBoard = id;
+    recruitPosition = recruitSearch = '';
+    recruitFilter = '';
+    showUninterested = false;
     render();
+    return;
+  }
+  if (action === 'recruit-need') {
+    recruitPosition = id;
+    recruitSearch = '';
+    recruitFilter = '';
+    render();
+    document.querySelector('[data-choice="recruit-position"]').focus({ preventScroll: true });
     return;
   }
   if (action === 'court-resume') return openCourtside();
@@ -511,8 +709,8 @@ document.addEventListener('click', event => {
     render();
     return openBox(id);
   }
-  if (action === 'filter-offers') {
-    offersOnly = !offersOnly;
+  if (action === 'filter-prospects') {
+    recruitFilter = recruitFilter === id ? '' : id;
     render();
     return;
   }
@@ -526,16 +724,20 @@ document.addEventListener('click', event => {
     rosterYear = null;
     recruitSearch = recruitPosition = recruitBoard = historySchool = '';
     signingYear = null;
-    offersOnly = false;
+    recruitFilter = '';
+    showUninterested = false;
     persist();
     selectView('Office');
     return;
   }
-  if (Object.hasOwn(RECRUIT_COSTS, action) || action === 'offer') {
-    if (recruitAction(state, id, action, document.getElementById('pitch-grade')?.value)) {
+  const portal = action.startsWith('portal-');
+  const recruitingAction = portal ? action.slice(7) : action;
+  if (Object.hasOwn(RECRUIT_COSTS, recruitingAction) || ['offer', 'target'].includes(recruitingAction)) {
+    const perform = portal ? portalAction : recruitAction;
+    if (perform(state, id, recruitingAction, document.getElementById('pitch-grade')?.value)) {
       persist();
       render();
-      openRecruit(id);
+      openRecruit(id, portal);
     }
   }
 });
@@ -552,6 +754,8 @@ document.addEventListener('change', event => {
   if (choice === 'screen') return selectView(value);
   if (choice === 'starter' && setStarter(state, id, value)) persist();
   if (choice === 'plan' && setPlan(state, id, value)) persist();
+  if (choice === 'auto-training' && setAutoTraining(state, event.target.checked)) persist();
+  if (choice === 'show-uninterested') showUninterested = event.target.checked;
   if (choice === 'recruit-position') recruitPosition = value;
   if (choice === 'roster-year') rosterYear = Number(value);
   if (choice === 'signing-year') signingYear = Number(value);
@@ -568,20 +772,33 @@ document.addEventListener('change', event => {
 document.addEventListener('input', event => {
   if (event.target.dataset.choice !== 'recruit-search') return;
   recruitSearch = event.target.value;
-  document.getElementById('recruit-results').innerHTML = recruitRows();
+  document.getElementById('recruit-results').innerHTML = recruitRows(recruitBoard === 'portal');
 });
 
 document.addEventListener('submit', event => {
+  if (event.target.matches('.training-form')) {
+    event.preventDefault();
+    const form = event.target;
+    const fields = new FormData(form);
+    if (setTraining(state, fields.get('player'), form.dataset.group, fields.get('focus'))) {
+      persist();
+      render();
+    } else {
+      form.querySelector('[role="status"]').textContent = 'Choose a new focus or free a manually managed slot.';
+    }
+    return;
+  }
   if (event.target.id !== 'career-form') return;
   event.preventDefault();
   if (state && !window.confirm('Replace your saved basketball career?')) return;
   const fields = new FormData(event.target);
   try {
-    state = createCareer({ coach: fields.get('coach'), schoolId: fields.get('school') });
+    state = createCareer({ coach: fields.get('coach'), schoolId: fields.get('school'), mode: fields.get('mode') });
     rosterYear = null;
     rankingDivision = rankingConference = bracketChoice = recruitPosition = recruitSearch = recruitBoard = historySchool = '';
     signingYear = null;
-    offersOnly = false;
+    recruitFilter = '';
+    showUninterested = false;
     persist();
     selectView('Office');
   } catch (error) {
