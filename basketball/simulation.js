@@ -1,14 +1,14 @@
 import { SCHOOLS, POSITIONS, ROSTER_LIMIT, REGULAR_WEEKS, TIERS, GAME_PLANS, FIRST_NAMES, LAST_NAMES } from './league.js';
 import { athleticDirectorGoals, postseasonGoalMet, weeklyRecruitingHours } from './programs.js';
+import { awardRoundExperience, awardSeasonProgress, coachEffect, initializeSkills } from './coach-skills.js';
+import { ATTRIBUTES, PLAYER_STATS, developPlayers, snapshotPlayer, statSheet } from './player-career.js';
+import { applyRecruitContact, priorityKeys, programCanRecruit, RECRUIT_PRIORITIES, schoolFit } from './recruiting-rules.js';
+import { advancePortal } from './transfer-portal.js';
+export { RECRUIT_COSTS, RECRUIT_PRIORITIES, letter, schoolFit } from './recruiting-rules.js';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const average = values => values.reduce((sum, value) => sum + value, 0) / Math.max(1, values.length);
-const ATTRIBUTES = ['shooting', 'finishing', 'passing', 'defense', 'rebounding'];
 const DEFAULT_PLAN = { pace: 'Balanced', offense: 'Balanced', defense: 'Balanced' };
-export const RECRUIT_COSTS = { scout: 10, contact: 20, pitch: 35 };
-export const RECRUIT_PRIORITIES = { minutes: 'Playing time', development: 'Development', prestige: 'Program prestige' };
-const STATS = ['games', 'minutes', 'points', 'rebounds', 'assists', 'steals', 'blocks', 'turnovers', 'fgm', 'fga', 'threes', 'threeAtt', 'ftm', 'fta'];
-const blankStats = () => Object.fromEntries(STATS.map(key => [key, 0]));
 const emptyRecord = () => ({ wins: 0, losses: 0, cw: 0, cl: 0, pf: 0, pa: 0 });
 
 function random(state) {
@@ -38,7 +38,7 @@ function athlete(state, pos, overall, year = 1) {
     id: shortId(state, 'p'), name: pick(state, FIRST_NAMES) + ' ' + pick(state, LAST_NAMES), pos, year,
     overall, potential: clamp(overall + int(state, 5, 21) + (year === 1 ? 2 : 0), overall, 99),
     ratings: Object.fromEntries(ATTRIBUTES.map((key, i) => [key, clamp(overall + archetype[i] + int(state, -7, 7), 32, 99)])),
-    stats: blankStats()
+    stats: statSheet()
   };
 }
 
@@ -46,7 +46,7 @@ export function startingSchools(division) {
   return SCHOOLS.filter(school => school.division === division && school.tier <= 1);
 }
 
-export function createCareer({ coach, schoolId, seed = Date.now() }) {
+export function createCareer({ coach, schoolId, mode, seed = Date.now() }) {
   const starter = SCHOOLS.find(school => school.id === schoolId && school.tier <= 1);
   if (!starter || typeof coach !== 'string' || !coach.trim()) throw new Error('Choose a coach name and an eligible starting school.');
   const state = {
@@ -54,6 +54,7 @@ export function createCareer({ coach, schoolId, seed = Date.now() }) {
     seed: Number(seed) >>> 0, coach: { name: coach.trim().slice(0, 36), schoolId, seasons: [] },
     teams: {}, games: [], brackets: {}, recruits: [], hours: 120, offers: [], history: []
   };
+  initializeSkills(state.coach, mode);
   for (const school of SCHOOLS) {
     const base = [57, 63, 69, 75, 81][school.tier];
     state.teams[school.id] = {
@@ -167,8 +168,12 @@ function weighted(state, lineup, key, exclude) {
   return choices.at(-1);
 }
 
-function lineupForGame(school) {
-  return rotation(school).map(({ p, minutes }) => ({ p, minutes, stats: { ...blankStats(), games: 1, minutes } }));
+function lineupForGame(state, school) {
+  return rotation(school).map(({ p, minutes }, index) => {
+    const bonus = school.id === state.coach.schoolId ? coachEffect(state.coach, 'execution', p.pos) : 0;
+    const ratings = Object.fromEntries(ATTRIBUTES.map(key => [key, Math.min(99, p.ratings[key] + bonus)]));
+    return { p: { ...p, ratings }, minutes, stats: { ...statSheet(), games: 1, starts: Number(index < 5), minutes } };
+  });
 }
 
 export const COURTSIDE_CALLS = {
@@ -187,7 +192,7 @@ export const COURTSIDE_CALLS = {
 function prepareGame(state, game) {
   const teams = [teamOf(state, game.a), teamOf(state, game.b)];
   const plans = teams.map(t => ({ ...t.plan }));
-  const lineups = teams.map(lineupForGame);
+  const lineups = teams.map(school => lineupForGame(state, school));
   const defense = lineups.map(rows => average(rows.slice(0, 5).map(row => row.p.ratings.defense)));
   const trips = int(state, 63, 72) + plans.reduce((sum, plan) => sum + (plan.pace === 'Fast' ? 4 : plan.pace === 'Slow' ? -4 : 0), 0);
   return { plans, lineups, defense, trips, cursor: 0, overtime: 0, scores: [0, 0] };
@@ -301,7 +306,10 @@ function recordGame(state, game, run) {
     const players = new Map(school.roster.map(p => [p.id, p]));
     for (const { p, stats } of lineups[i]) {
       const live = players.get(p.id);
-      if (live) for (const field of STATS) live.stats[field] += stats[field];
+      if (live) {
+        for (const field of PLAYER_STATS) live.stats[field] = (live.stats[field] || 0) + (stats[field] || 0);
+        live.high = { points: Math.max(live.high?.points || 0, stats.points) };
+      }
     }
   });
   return game.result;
@@ -471,8 +479,12 @@ export function advance(state) {
   const games = roundGames(state);
   if (!games.length) return false;
   for (const game of games) simulateGame(state, game);
+  const school = currentSchool(state);
+  const ourGames = games.filter(game => game.a === school.id || game.b === school.id);
+  if (ourGames.length) awardRoundExperience(state.coach, ourGames.length, ourGames.filter(game => game.result.winner === school.id).length);
+  developPlayers(state, school, ourGames.length);
   settleRecruiting(state);
-  state.hours = weeklyRecruitingHours(currentSchool(state));
+  state.hours = weeklyRecruitingHours(school) + coachEffect(state.coach, 'hours');
   if (state.phase === 'regular') {
     if (state.week === REGULAR_WEEKS) startConferenceTournaments(state);
     else state.week++;
@@ -499,40 +511,26 @@ function makeRecruitClass(state) {
     const expected = 42 + stars * 8;
     const overall = clamp(expected + int(state, -9, 9), 40, 94);
     const player = athlete(state, pick(state, POSITIONS), overall);
-    const eligibility = programs.filter(t => eligibleProgram(t, stars));
+    const eligibility = programs.filter(t => programCanRecruit(t, { ...player, stars }));
     const competition = shuffle(state, eligibility).slice(0, 5).map(t => ({ schoolId: t.id, interest: int(state, 26, 54) + t.tier * 4 }));
     return { ...player, stars, expected, rank: index + 1, competition, priority: pick(state, Object.keys(RECRUIT_PRIORITIES)),
       scout: 0, interest: 8, offered: false, pitched: '', lastPitch: '', signedTo: null };
   });
 }
 
-const eligibleProgram = (school, stars) => stars <= [3, 3, 4, 5, 5][school.tier] ||
-  (school.division === 'I' && stars <= 4 && school.prestige >= 58);
-
 export function recruitAvailable(state, recruit) {
-  return eligibleProgram(currentSchool(state), recruit.stars) && !recruit.signedTo && !recruit.committedTo;
+  return !recruit.signedTo && !recruit.committedTo && (recruit.offered || recruit.targeted || recruit.scout > 0 ||
+    recruit.interest > 8 || programCanRecruit(currentSchool(state), recruit));
 }
 
 export function remainingScholarships(state) {
   return Math.max(0, classCapacity(currentSchool(state)) - state.recruits.filter(p => p.committedTo === state.coach.schoolId).length);
 }
 
-export function schoolFit(school, recruit) {
-  const depth = school.roster.filter(p => p.pos === recruit.pos && p.year < 4 && p.overall >= recruit.expected).length;
-  const young = school.roster.filter(p => p.year <= 2);
-  return {
-    minutes: clamp(97 - depth * 15, 40, 99),
-    development: Math.round(clamp(48 + average(young.map(p => p.potential - p.overall)) * 2.1 + school.tier * 3, 45, 98)),
-    prestige: clamp(school.prestige + 12, 42, 99)
-  };
-}
-
-export function letter(value) {
-  return value >= 95 ? 'A+' : value >= 88 ? 'A' : value >= 81 ? 'B+' : value >= 73 ? 'B' : value >= 66 ? 'C+' : value >= 57 ? 'C' : 'D';
-}
-
 export function recruitVerdict(recruit) {
-  const upside = (recruit.overall - recruit.expected) * .8 + (recruit.potential - recruit.overall - 13) * .3;
+  const upside = recruit.source
+    ? recruit.potential - recruit.overall - [0, 14, 10, 6][recruit.year]
+    : (recruit.overall - recruit.expected) * .8 + (recruit.potential - recruit.overall - 13) * .3;
   return upside >= 6 ? 'Gem' : upside <= -6 ? 'Bust' : 'As expected';
 }
 
@@ -540,43 +538,35 @@ export function recruitAction(state, id, action, pitch) {
   const recruit = state.recruits.find(p => p.id === id);
   if (!recruit || state.phase === 'offseason' || !recruitAvailable(state, recruit)) return false;
   const school = currentSchool(state);
+  if (action === 'target') {
+    recruit.targeted = !recruit.targeted;
+    return true;
+  }
   if (action === 'offer') {
     if (!recruit.offered && state.recruits.filter(p => p.offered && recruitAvailable(state, p)).length >= remainingScholarships(state) + 2) return false;
     recruit.offered = !recruit.offered;
     return true;
   }
-  const cost = RECRUIT_COSTS[action];
-  if (!cost || state.hours < cost) return false;
-  if (action === 'scout') {
-    if (recruit.scout >= 100) return false;
-    recruit.scout = Math.min(100, recruit.scout + 50);
-  } else if (action === 'pitch') {
-    const slot = state.phase + ':' + (state.phase === 'regular' ? state.week : state.round);
-    if (recruit.scout < 50 || recruit.lastPitch === slot || !Object.hasOwn(RECRUIT_PRIORITIES, pitch)) return false;
-    recruit.pitched = pitch;
-    recruit.lastPitch = slot;
-    const fit = schoolFit(school, recruit)[pitch];
-    recruit.interest += 12 + (pitch === recruit.priority ? Math.max(0, Math.round((fit - 55) * .45)) : 0);
-  } else {
-    recruit.interest += 8;
-  }
-  state.hours -= cost;
-  return true;
+  const slot = state.phase + ':' + (state.phase === 'regular' ? state.week : state.round);
+  return applyRecruitContact(state, school, recruit, action, pitch, slot, state);
 }
 
 const classCapacity = school => ROSTER_LIMIT - school.roster.filter(p => p.year < 4).length;
 const scholarshipSlots = state => new Map(Object.values(state.teams).map(school => [school.id, classCapacity(school)]));
 
-function signingCandidates(recruit, school, slots) {
+function signingCandidates(state, recruit, school, slots) {
   const bids = recruit.competition.filter(bid => bid.schoolId !== school.id && slots.get(bid.schoolId) > 0);
-  if (recruit.offered && slots.get(school.id) > 0 && eligibleProgram(school, recruit.stars)) {
-    bids.push({ schoolId: school.id, interest: recruit.interest + 14 + schoolFit(school, recruit)[recruit.priority] * .22 });
+  if (recruit.offered && slots.get(school.id) > 0) {
+    const grades = schoolFit(school, recruit, state);
+    const [primary, secondary, third] = priorityKeys(recruit);
+    bids.push({ schoolId: school.id, interest: recruit.interest + 14 + (grades[primary] * .55 +
+      grades[secondary] * .28 + grades[third] * .17) * .22 });
   }
   return bids.sort((a, b) => b.interest - a.interest);
 }
 
 function recruitingNotice(state, recruit, schoolId, status) {
-  if (!recruit.offered && schoolId !== state.coach.schoolId) return;
+  if (!recruit.offered && !recruit.targeted && schoolId !== state.coach.schoolId) return;
   const news = state.recruitingNews ||= [];
   news.unshift({ id: recruit.id, year: state.year, name: recruit.name, schoolId, status });
   if (news.length > 16) news.pop();
@@ -590,8 +580,8 @@ function settleRecruiting(state) {
     if (recruit.committedTo) slots.set(recruit.committedTo, slots.get(recruit.committedTo) - 1);
   }
   for (const recruit of state.recruits) {
-    if (!recruit.offered || recruit.committedTo || recruit.signedTo) continue;
-    const [winner, runnerUp] = signingCandidates(recruit, school, slots);
+    if ((!recruit.offered && !recruit.targeted) || recruit.committedTo || recruit.signedTo) continue;
+    const [winner, runnerUp] = signingCandidates(state, recruit, school, slots);
     if (!winner || winner.interest < (winner.schoolId === school.id ? 75 : 54) ||
         winner.interest - (runnerUp?.interest || 0) < 8) continue;
     recruit.committedTo = winner.schoolId;
@@ -620,7 +610,7 @@ function signClasses(state) {
   }
   for (const recruit of state.recruits) {
     if (recruit.signedTo) continue;
-    const winner = signingCandidates(recruit, user, slots)[0];
+    const winner = signingCandidates(state, recruit, user, slots)[0];
     if (winner) sign(recruit, winner.schoolId);
   }
 
@@ -669,12 +659,13 @@ function finishSeason(state) {
     nationalBid: ourBracket.field.some(seed => seed.schoolId === school.id),
     conferenceTitle: state.brackets[school.conference].winner === school.id, champion: ourBracket.winner === school.id
   };
+  awardSeasonProgress(state.coach, season);
   state.coach.seasons.push(season);
   const honors = {};
   for (const division of ['II', 'I']) {
     const candidates = Object.values(state.teams).filter(t => t.division === division).flatMap(t =>
       t.roster.filter(p => p.stats.games >= 18).map(p => ({
-        school: t.name, name: p.name, pos: p.pos, ppg: p.stats.points / p.stats.games,
+        school: t.name, id: p.id, name: p.name, pos: p.pos, ppg: p.stats.points / p.stats.games,
         score: (p.stats.points + p.stats.rebounds * .72 + p.stats.assists * 1.45 + (p.stats.steals + p.stats.blocks) * 1.6) / p.stats.games
           + t.wins / Math.max(1, t.wins + t.losses) * 5
       })));
@@ -705,9 +696,7 @@ function finishSeason(state) {
       (outcome.champion ? 3 : 0), -4, 6), 20, 99);
     t.seasons.push({ year: state.year, wins: t.wins, losses: t.losses, ...outcome, goals,
       adApproval: t.adApproval, metWins, metPostseason, metClassRank, prestige: t.prestige,
-      signing: { ...t.classRank, players: t.signingClass }, roster: t.roster.map(p => ({
-        id: p.id, name: p.name, pos: p.pos, stats: { ...p.stats }
-      }))
+      signing: { ...t.classRank, players: t.signingClass }, roster: t.roster.map(snapshotPlayer)
     });
   }
   const ceiling = Math.min(careerTier(state), school.tier + 1);
@@ -720,32 +709,48 @@ function finishSeason(state) {
 
 export function startNextSeason(state, schoolId = state.coach.schoolId) {
   if (state.phase !== 'offseason' || (schoolId !== state.coach.schoolId && !state.offers.includes(schoolId))) return false;
+  if (state.portal && !state.portal.closed) return false;
   const recruits = new Map(state.recruits.map(p => [p.id, p]));
+  const transfers = (state.portal?.players || []).filter(p => p.signedTo);
+  const departures = new Set(transfers.map(p => p.id));
+  const incoming = new Map();
+  for (const p of transfers) {
+    const rosterPlayer = teamOf(state, p.source).roster.find(player => player.id === p.id);
+    if (!incoming.has(p.signedTo)) incoming.set(p.signedTo, []);
+    incoming.get(p.signedTo).push(rosterPlayer);
+  }
+  const previous = state.coach.schoolId;
   for (const school of Object.values(state.teams)) {
-    const returning = school.roster.filter(p => p.year < 4).map(p => {
-      const gain = Math.min(p.potential - p.overall, int(state, 1, 4) + Number(p.stats.minutes > 400));
+    const veterans = [...school.roster.filter(p => p.year < 4 && !departures.has(p.id)),
+      ...(incoming.get(school.id) || [])];
+    const returning = veterans.map(p => {
+      const bonus = school.id === previous ? Math.round(coachEffect(state.coach, 'growth', p.pos)) : 0;
+      const gain = clamp(int(state, 1, 4) + Number(p.stats.minutes > 400) + bonus, 0, Math.max(0, p.potential - p.overall));
       return { ...p, year: p.year + 1, overall: p.overall + gain,
-        ratings: Object.fromEntries(ATTRIBUTES.map(key => [key, clamp(p.ratings[key] + gain, 32, 99)])), stats: blankStats() };
+        ratings: Object.fromEntries(ATTRIBUTES.map(key => [key, clamp(p.ratings[key] + gain, 32, 99)])), stats: statSheet(),
+        offseasonGain: gain, development: 0, high: undefined, trainingLog: [] };
     });
     for (const signee of school.signingClass) {
       const recruit = recruits.get(signee.id);
       returning.push({ id: recruit.id, name: recruit.name, pos: recruit.pos, overall: recruit.overall, potential: recruit.potential,
-        ratings: { ...recruit.ratings }, year: 1, stats: blankStats() });
+        ratings: { ...recruit.ratings }, year: 1, stats: statSheet(), entry: { type: 'recruit', stars: recruit.stars } });
     }
     while (returning.length < 12) {
       const pos = POSITIONS.find(pos => !returning.some(p => p.pos === pos)) || POSITIONS[returning.length % 5];
       returning.push(athlete(state, pos, int(state, 43, 52) + school.tier * 3));
     }
-    Object.assign(school, emptyRecord(), { roster: returning });
+    Object.assign(school, emptyRecord(), { roster: returning, training: (school.training || []).filter(plan =>
+      returning.some(p => p.id === plan.id && p.overall < p.potential)) });
   }
   state.coach.schoolId = schoolId;
   state.year++;
   state.week = 1;
   state.phase = 'regular';
-  state.hours = weeklyRecruitingHours(currentSchool(state));
+  state.hours = weeklyRecruitingHours(currentSchool(state)) + coachEffect(state.coach, 'hours');
   state.offers = [];
   state.brackets = {};
   state.games = makeSchedule(state);
   state.recruits = makeRecruitClass(state);
+  delete state.portal;
   return true;
 }
