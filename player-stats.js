@@ -59,10 +59,12 @@ function footballScoring(points, minimumTD = 0, minimumFG = 0) {
   return result;
 }
 
-function statPool(lineup, groups) {
+function statPool(lineup, groups, skill) {
   return Object.entries(groups).flatMap(([pos, weights]) => weights.flatMap((weight, index) => {
     const player = lineup[pos]?.[index];
-    return player ? [{ player, weight: weight * (.45 + player.ovr / 125) }] : [];
+    if (!player) return [];
+    const rating = skill ? (player.ovr + scoutingAttribute(player, skill)) / 2 : player.ovr;
+    return [{ player, weight: weight * (.45 + rating / 125) }];
   }));
 }
 
@@ -91,8 +93,8 @@ function gameStatOffense({ school, opponent, lineup, lines, points, margin, feat
   const qb = lineup.QB?.[0] || lineup.HB?.[0] || lineup.WR?.[0] || lineup.TE?.[0];
   const kicker = lineup.K?.[0] || lineup.P?.[0];
   const punter = lineup.P?.[0] || lineup.K?.[0];
-  const receivers = statPool(lineup, { WR: [1.4, 1, .68, .24], TE: [.68, .23], HB: [.55, .24], FB: [.16] });
-  const rushers = statPool(lineup, { HB: [1.9, .68], FB: [.42, .1], QB: [.42, .08], WR: [.15] });
+  const receivers = statPool(lineup, { WR: [1.4, 1, .68, .24], TE: [.68, .23], HB: [.55, .24], FB: [.16] }, 'Catching');
+  const rushers = statPool(lineup, { HB: [1.9, .68], FB: [.42, .1], QB: [.42, .08], WR: [.15] }, 'Vision');
   const blockers = statPool(lineup, { OT: [1.2, 1.2], OG: [.8, .8], C: [.65], TE: [.12] });
   const coach = c(school.coach), oc = c(school.oc);
   const plan = oc?.id === S.user ? oc.gamePlan : coach?.gamePlan;
@@ -104,8 +106,9 @@ function gameStatOffense({ school, opponent, lineup, lines, points, margin, feat
   const sacks = Math.max(0, Math.min(7, Math.round(roll(0, 4) - edge * .055)));
   const rushAtt = Math.min(plays - sacks - knownPassTD, Math.round(plays * Math.max(.25, Math.min(.75, adjustedRate))));
   const passAtt = plays - rushAtt - sacks;
+  const accuracy = qb ? scoutingAttribute(qb, 'Short accuracy') - qb.ovr : 0;
   const completions = Math.max(knownPassTD,
-    Math.round(passAtt * Math.max(.42, Math.min(.80, .61 + edge * .004 + roll(-9, 9) / 100))));
+    Math.round(passAtt * Math.max(.42, Math.min(.80, .61 + edge * .004 + accuracy * .003 + roll(-9, 9) / 100))));
   const passINT = Math.min(passAtt - completions, Math.max(0, Math.floor(roll(0, 18) / 7 - edge * .035)));
   let passTD = knownPassTD;
   for (let i = knownPassTD + knownRushTD; i < scoring.td; i++) {
@@ -113,9 +116,11 @@ function gameStatOffense({ school, opponent, lineup, lines, points, margin, feat
   }
   passTD = Math.min(passTD, completions);
   const rushTD = scoring.td - passTD;
-  const fgAtt = scoring.fg + Number(random() < .38);
+  const kickingAccuracy = kicker ? scoutingAttribute(kicker, 'Kick accuracy') - kicker.ovr : 0;
+  const fgAtt = scoring.fg + Number(random() < .38 - kickingAccuracy * .01);
   const punts = Math.max(0, roll(5, 9) - scoring.td - scoring.fg);
-  const puntYards = punts * roll(36, 48);
+  const puntPower = punter ? scoutingAttribute(punter, 'Kick power') - punter.ovr : 0;
+  const puntYards = punts * (roll(36, 48) + Math.round(puntPower / 5));
   if (fgAtt || scoring.xpAtt) addPlayerGameStats(lines, kicker, { fgMade: scoring.fg, fgAtt, xpMade: scoring.xpMade, xpAtt: scoring.xpAtt });
   if (punts) addPlayerGameStats(lines, punter, { punts, puntYards });
 
@@ -157,8 +162,8 @@ function gameStatDefense(lineup, lines, opposing, random) {
   const tacklers = statPool(lineup, {
     DE: [.85, .85, .42], DT: [.72, .68, .4], OLB: [1.3, 1.05, .48], MLB: [1.8, .7],
     CB: [.92, .85, .64, .32], FS: [1.05, .42], SS: [1.25, .54]
-  });
-  const front = statPool(lineup, { DE: [1.4, 1.05, .42], DT: [1, .75, .44], OLB: [1.15, .78], MLB: [.56] });
+  }, 'Tackling');
+  const front = statPool(lineup, { DE: [1.4, 1.05, .42], DT: [1, .75, .44], OLB: [1.15, .78], MLB: [.56] }, 'Pass rush');
   const cover = statPool(lineup, { CB: [1.4, 1.1, .7, .3], FS: [1.1, .37], SS: [.95, .31], OLB: [.28, .22], MLB: [.54] });
   const stops = opposing.sacks + opposing.runStops;
   const tackles = Math.max(0, opposing.rushAtt + opposing.completions - opposing.td - opposing.runStops);

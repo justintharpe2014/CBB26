@@ -317,8 +317,8 @@ window.sdCareerSetup=function(){
       <p class="muted">
         Simulation Mode begins at a smaller
         program as an offensive or defensive
-        coordinator. Arcade Mode removes
-        those restrictions.
+        coordinator. Arcade Mode lets you start at any
+        school or role and upgrade skills for free.
       </p>
 
       <label>
@@ -364,8 +364,7 @@ window.sdCareerSetup=function(){
       </label>
 
       <p class="muted">
-        New career record: 0–0.
-        All coaching experience must be earned.
+        New career record · 0–0
       </p>
 
       <button onclick="sdCreateCareer()">

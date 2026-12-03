@@ -298,6 +298,54 @@ dialog::backdrop {
   text-align: left;
 }
 
+.scout-ratings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.scout-ratings div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.scout-ratings dd {
+  margin: 0;
+  font-weight: 750;
+}
+
+.school-pitch label {
+  min-width: 0;
+  width: 100%;
+}
+
+.school-pitch select {
+  display: block;
+  width: 100%;
+}
+
+.school-grade-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.school-grade-grid .card {
+  padding: 12px;
+  margin: 0;
+}
+
+.school-grade-grid h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
 .spotlight {
   background: radial-gradient(ellipse at 50% 5%, #355477, #102033 65%);
   border: 1px solid #b5a16e;
