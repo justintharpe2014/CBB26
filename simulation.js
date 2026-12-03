@@ -305,7 +305,8 @@ function endSeason() {
  for (const t of S.teams) {
    archivePlayerStats(t, S.year);
    t.history.push({year:S.year,w:t.wins,l:t.losses,cw:t.cwins,cl:t.closses});
-   const incoming = recruitingClasses[t.id].rs.map(r => ({...player(r.pos,1,r.ovr),name:r.name,dev:r.dev,pot:r.pot,origin:{stars:r.stars,rank:r.rank}}));
+   const incoming = recruitingClasses[t.id].rs.map(r => ({...player(r.pos,1,r.ovr), name:r.name, ovr:r.ovr, dev:r.dev, pot:r.pot,
+     home:r.home, scoutingKey:scoutingIdentity(r), origin:{stars:r.stars,rank:r.rank}}));
    const development = c(t.coach)?.skills.Developer || 0;
    t.roster = t.roster.filter(p => p.yr < 4).map(p => ({
      ...p, yr: p.yr + 1, ovr: Math.min(p.pot, p.ovr + rnd(0, 4) + development), stats: { games: 0, starts: 0 }

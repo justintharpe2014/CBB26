@@ -104,12 +104,23 @@ const SD_EFFECT_LABEL={
   matchup:'Matchup advantage',
   clutch:'Close-game performance',
   influence:'Recruiting influence',
-  pipeline:'Pipeline effectiveness',
+  pipeline:'Pipeline starting interest',
   hours:'Recruiting hours',
   leadership:'Staff effectiveness',
   adjustment:'Halftime adjustments',
   fit:'Scheme-fit evaluation',
-  potential:'Potential discovery'
+  potential:'Extra offseason growth'
+};
+
+const SD_LIVE_EFFECTS = {
+  scout: 'Scouting costs fewer recruiting hours for the matching position group.',
+  initial: 'Eligible prospects start with more interest when your school first evaluates them.',
+  pipeline: 'Adds to the same first-look interest bonus for eligible prospects.',
+  influence: 'Increases interest gained from Contact, Pitch, and delegated recruiting.',
+  training: 'Adds to returning players’ offseason OVR gains.',
+  potential: 'Adds to offseason OVR gains, up to the player’s existing potential.',
+  scheme: 'Raises the team rating used by the game simulator.',
+  matchup: 'Adds to the same team-rating bonus used by Scheme execution.'
 };
 
 function sdCoachInit(x){
@@ -153,6 +164,8 @@ function sdUnlockRequirements(x,arch){
     return {ok:true,why:'Unlocked',cost:0};
   }
 
+  if (arcadeUnlimitedSkills(x)) return { ok: true, why: 'Available immediately in Arcade', cost: 0 };
+
   if(a.group==='base'){
     return {ok:true,why:'Base archetype',cost:25};
   }
@@ -188,7 +201,7 @@ function sdBuyUnlock(id,arch){
 
   if(st.unlocked.includes(arch))return;
 
-  if(!a.ok||x.points<a.cost){
+  if(!a.ok||(!arcadeUnlimitedSkills(x)&&x.points<a.cost)){
     return alert('Requirements or Coach Points not met: '+a.why);
   }
 
@@ -211,15 +224,28 @@ function sdBuyTier(id,arch,branch){
   let t=sdTier(x,arch,branch);
   if(t>=4)return;
 
-  let cost=sdAbilityCost(arch,branch,t+1);
+  const cost = arcadeUnlimitedSkills(x) ? 0 : sdAbilityCost(arch,branch,t+1);
 
-  if(x.points<cost){
+  if(cost && x.points<cost){
     return alert(`Requires ${cost} Coach Points; available ${x.points}.`);
   }
 
   x.points-=cost;
   st.tiers[sdKey(arch,branch)]=t+1;
-  st.spent[arch]=(st.spent[arch]||0)+cost;
+  if (cost) st.spent[arch]=(st.spent[arch]||0)+cost;
+  save();
+}
+
+function maxArcadeSkills() {
+  const coach = user();
+  if (!arcadeUnlimitedSkills(coach)) return;
+
+  for (const skill of Object.keys(BASIC_COACH_SKILLS)) coach.skills[skill] = BASIC_COACH_SKILL_CAP;
+  const tree = sdCoachInit(coach);
+  for (const [name, archetype] of Object.entries(SD_ARCH)) {
+    if (!tree.unlocked.includes(name)) tree.unlocked.push(name);
+    for (const branch of archetype.branches) tree.tiers[sdKey(name, branch)] = 4;
+  }
   save();
 }
 
@@ -328,37 +354,45 @@ function sdAwardXP(x,amount,reason){
   if(x.id!==S.user)sdAutoCoach(x);
 }
 
-function sdAbilitiesPanel(){
+function sdAbilitiesPanel(expanded){
   let x=user();
   let st=sdCoachInit(x);
+  const free = arcadeUnlimitedSkills(x);
+  const arcadeMaxed = free && Object.keys(BASIC_COACH_SKILLS).every(skill => x.skills[skill] >= BASIC_COACH_SKILL_CAP) &&
+    Object.entries(SD_ARCH).every(([name, archetype]) => st.unlocked.includes(name) &&
+      archetype.branches.every(branch => sdTier(x, name, branch) >= 4));
 
   return `<div class="card">
     <h2>Coach Ability Trees</h2>
     <p>
       ${esc(x.name)} · Level ${x.level} ·
-      ${x.points} Coach Points ·
+      ${free ? 'Unlimited Coach Points' : `${x.points} Coach Points`} ·
       XP ${x.xp}/${x.level*125}
     </p>
-    <p class="muted">
-      Each position branch has four cumulative upgrades.
-      Tier costs rise. Specializations and hybrid paths
-      unlock through investment.
-    </p>
+    ${free ? `<p class="muted">Arcade unlocks and upgrades are free at any coach level.</p>
+      <button ${arcadeMaxed ? 'disabled' : ''} onclick="maxArcadeSkills()">${arcadeMaxed ? 'All Skills Maxed' : 'Max All Skills'}</button>`
+      : '<p class="muted">Each branch has four cumulative upgrades. Specializations unlock as you level up and invest Coach Points.</p>'}
+    <details class="card office-fold" data-ability-section="effects" ${expanded.has('effects') ? 'open' : ''}>
+      <summary>What these upgrades affect</summary>
+      <dl>${Object.entries(SD_LIVE_EFFECTS).map(([effect, description]) => `<dt><strong>${SD_EFFECT_LABEL[effect]}</strong></dt>
+        <dd>${description}</dd>`).join('')}</dl>
+      <p>Perks marked Planned have no gameplay effect yet.</p>
+    </details>
 
     ${Object.entries(SD_ARCH).map(([name,a])=>{
       let unlocked=st.unlocked.includes(name);
       let req=sdUnlockRequirements(x,name);
 
-      return `<details class="card">
+      return `<details class="card" data-ability-section="${esc(name)}" ${expanded.has(name) ? 'open' : ''}>
         <summary>
           <b>${esc(name)}</b> · ${a.group}
           ${unlocked?'✓':'🔒'}
         </summary>
 
         ${!unlocked
-          ?`<p>${esc(req.why)} · Unlock ${req.cost} CP</p>
+          ?`<p>${esc(req.why)}${free ? '' : ` · Unlock ${req.cost} CP`}</p>
             <button
-              ${!req.ok||x.points<req.cost?'disabled':''}
+              ${!req.ok||(!free&&x.points<req.cost)?'disabled':''}
               onclick="sdBuyUnlock('${x.id}','${name}')">
               Unlock ${esc(name)}
             </button>`
@@ -371,19 +405,20 @@ function sdAbilitiesPanel(){
               ${a.effects.map((e,i)=>`
                 <p style="margin:3px 0;color:${i<tier?'#68d391':'inherit'}">
                   ${i+1}. ${SD_EFFECT_LABEL[e]} ·
-                  ${sdAbilityCost(name,branch,i+1)} CP
+                  ${free ? 'Free' : `${sdAbilityCost(name,branch,i+1)} CP`}
+                  ${Object.hasOwn(SD_LIVE_EFFECTS, e) ? '' : '· Planned'}
                   ${i<tier?'✓':''}
                 </p>
               `).join('')}
 
               <button
                 ${tier===4||
-                  x.points<sdAbilityCost(name,branch,Math.min(4,tier+1))
+                  (!free&&x.points<sdAbilityCost(name,branch,tier+1))
                     ?'disabled':''}
                 onclick="sdBuyTier('${x.id}','${name}','${branch}')">
                 ${tier===4
                   ?'Maxed'
-                  :'Upgrade · '+sdAbilityCost(name,branch,tier+1)+' CP'}
+                  :free ? 'Upgrade · Free' : 'Upgrade · '+sdAbilityCost(name,branch,tier+1)+' CP'}
               </button>
             </div>`;
           }).join('')
@@ -396,12 +431,13 @@ function sdAbilitiesPanel(){
 const sdBeforeAbilitiesRender=render;
 
 render=function(){
+  if (tab !== 'Skills') return sdBeforeAbilitiesRender();
+  const main = document.getElementById('main');
+  const expanded = new Set(Array.from(
+    main.querySelectorAll('details[data-ability-section][open]'), details => details.dataset.abilitySection
+  ));
   sdBeforeAbilitiesRender();
-
-  if(tab==='Skills'){
-    document.getElementById('main')
-      .insertAdjacentHTML('afterbegin',sdAbilitiesPanel());
-  }
+  main.insertAdjacentHTML('afterbegin',sdAbilitiesPanel(expanded));
 };
 
 const sdBeforeRecruitAction=recruitAction;
@@ -412,7 +448,7 @@ recruitAction=function(id,action){
   }
 
   let r=S.recruits.find(z=>z.id===id);
-  if(!r||r.committed!==null||r.signed)return;
+  if(!r||r.committed!==null||r.signed||r.scout>=100)return;
 
   let cost=sdScoutingCost(user(),r.pos);
 
@@ -421,7 +457,7 @@ recruitAction=function(id,action){
   }
 
   S.hours-=cost;
-  r.scout=Math.min(100,r.scout+35);
+  r.scout=Math.min(100,(r.scout || 0)+35);
   r.target=true;
   save();
   showRecruit(id);

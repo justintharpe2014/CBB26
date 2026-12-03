@@ -915,81 +915,122 @@ function sdHire(cid,role) {
 
 /* TRANSFER PORTAL */
 
-function sdPortal() {
-  const m = sdInit();
-  const t = team();
+let portalPosition = '';
 
-  const options = m.transfers.filter(
-    x => x.year === S.year &&
-         x.to === null &&
-         x.from !== t.id
-  ).sort(
-    (a,b) => b.ovr - a.ovr
-  ).slice(0,60);
-
-  return `
-    <h2>Transfer Portal · ${S.year}</h2>
-
-    <div class="grid">
-      ${box("Portal Players",options.length)}
-      ${box("Your Roster",t.roster.length)}
-      ${box("NIL Budget","$"+(t.nil||0)+"k")}
-    </div>
-
-    <p class="muted">
-      Transfers require available roster
-      space and sufficient NIL budget.
-    </p>
-
-    <section>
-      <table>
-        <tr>
-          <th>Player</th>
-          <th>Position</th>
-          <th>OVR</th>
-          <th>Former School</th>
-          <th>NIL</th>
-          <th>Action</th>
-        </tr>
-
-        ${options.map(x => `
-          <tr>
-            <td>${esc(x.name)}</td>
-            <td>${x.pos}</td>
-            <td>${x.ovr}</td>
-            <td>
-              ${esc(
-                S.teams[x.from]?.name ||
-                "Unknown"
-              )}
-            </td>
-            <td>$${x.cost}k</td>
-
-            <td>
-              <button onclick="
-                sdTakeTransfer('${x.id}')
-              " ${!currentOffseason()?.portalWeek || x.pursuit?.[t.id]?.lastWeek === currentOffseason().portalWeek ? 'disabled' : ''}>
-                ${x.pursuit?.[t.id]?.lastWeek===S.offseason?.portalWeek&&S.offseason?.portalWeek?"Contacted":"Contact · "+(x.pursuit?.[t.id]?.interest||0)+" interest"}
-              </button>
-            </td>
-          </tr>
-        `).join("")}
-      </table>
-    </section>
-  `;
+function availablePortalPlayers() {
+  const school = team();
+  return sdInit().transfers.filter(entry =>
+    entry.year === S.year && entry.to === null && entry.from !== school.id && sdCanRecruitProspect(entry) &&
+    S.teams[entry.from]?.roster.some(player => player.id === entry.id)
+  );
 }
 
-function sdTakeTransfer(id) {
- if(!currentOffseason()?.portalWeek)return alert('The transfer portal is not open.');
- const x=sdInit().transfers.find(x=>x.id===id&&x.year===S.year&&x.to===null);
- if(!x||x.from===team().id)return;
- const t=team(), week=S.offseason.portalWeek;
- if(x.pursuit?.[t.id]?.lastWeek===week)return alert('You already contacted this player this week.');
- if(t.roster.length>=95||(t.nil||0)<x.cost)return alert('Insufficient roster space or NIL budget.');
- x.pursuit ||= {};
- const bid=x.pursuit[t.id] ||= {interest:0,lastWeek:0};
- bid.lastWeek=week;bid.interest+=18+Math.round((user().recruit||60)/6);
- save();
+function sdPortal() {
+  const school = team();
+  const prospects = availablePortalPlayers();
+  const positions = [...new Set(prospects.map(entry => entry.pos))].sort();
+  if (!positions.includes(portalPosition)) portalPosition = '';
+  const matches = prospects.filter(entry => !portalPosition || entry.pos === portalPosition).sort((a, b) => b.ovr - a.ovr);
+  const week = currentOffseason()?.portalWeek;
+  return `<div class="row office-heading"><h2>Transfer Portal · ${S.year}</h2>
+    <button onclick="openDynastyScreen('School Grades')">School Grades</button></div>
+    <p>${matches.length} available${matches.length > 60 ? ' · first 60 shown' : ''} · ${school.roster.length}/95 roster spots
+      · $${school.nil || 0}k NIL · ${S.hours} recruiting hours</p>
+    <label>Position <select onchange="portalPosition=this.value;render()">
+      <option value="">All positions</option>
+      ${positions.map(pos => `<option value="${esc(pos)}" ${pos === portalPosition ? 'selected' : ''}>${esc(pos)}</option>`).join('')}
+    </select></label>
+    ${matches.length ? `<div class="grid">${matches.slice(0, 60).map(entry => {
+      const source = S.teams[entry.from];
+      const player = source?.roster.find(p => p.id === entry.id);
+      const progress = entry.scouting?.[school.id] || 0;
+      const bid = entry.pursuit?.[school.id];
+      const contacted = week && bid?.lastWeek === week;
+      return `<article class="card">
+        <h3>${esc(entry.name)} · ${esc(entry.pos)}</h3>
+        <p>${entry.ovr} OVR · ${esc(source?.name || 'Unknown school')} · $${entry.cost}k
+          ${player ? scoutingBadge(player, progress, true) : ''}</p>
+        <div class="row">
+          <button onclick="showTransferReport('${entry.id}')" ${player ? '' : 'disabled'}>Scouting Report</button>
+          <button onclick="sdTakeTransfer('${entry.id}')" ${!week || contacted ? 'disabled' : ''}>
+            ${contacted ? 'Contacted' : 'Contact · ' + (bid?.interest || 0) + ' interest'}
+          </button>
+        </div>
+      </article>`;
+    }).join('')}</div>` : '<p>No transfers available for this selection.</p>'}`;
+}
+
+function showTransferReport(id) {
+  const entry = availablePortalPlayers().find(player => player.id === id);
+  const from = S.teams[entry?.from];
+  const player = from?.roster.find(candidate => candidate.id === id);
+  if (!player) return;
+  const school = team();
+  const dialog = document.getElementById('modal');
+  const progress = entry.scouting?.[school.id] || 0;
+  const cost = sdScoutingCost(user(), player.pos);
+  const open = currentOffseason()?.portalWeek;
+  dialog.innerHTML = `<div class="row"><h2>${esc(player.name)} · ${esc(player.pos)}</h2>
+    <button onclick="document.getElementById('modal').close()">Close</button></div>
+    <p>${esc(from.name)} · Year ${player.yr} · $${entry.cost}k NIL</p>
+    <button onclick="sdScoutTransfer('${id}')" ${!open || progress >= 100 || S.hours < cost ? 'disabled' : ''}>
+      ${progress >= 100 ? 'Fully Scouted' : 'Scout · ' + cost + ' hours'}
+    </button>
+    ${!open ? '<p class="muted">Scouting opens with the transfer portal.</p>' : ''}
+    ${scoutingReport(player, progress, true)}
+    ${schoolPitchMarkup(player, school, {
+      progress, transfer: true, last: entry.pursuit?.[school.id]?.pitch,
+      blocked: portalContactBlock(entry, school, open) || (S.hours < SCHOOL_PITCH_HOURS ? 'Not enough recruiting hours.' : '')
+    })}`;
+  if (!dialog.open) dialog.showModal();
+}
+
+function sdScoutTransfer(id) {
+  if (!currentOffseason()?.portalWeek) return;
+  const entry = availablePortalPlayers().find(player => player.id === id);
+  if (!entry || !S.teams[entry.from]?.roster.some(player => player.id === id)) return;
+  const schoolId = team().id;
+  const progress = entry.scouting?.[schoolId] || 0;
+  const cost = sdScoutingCost(user(), entry.pos);
+  if (progress >= 100 || S.hours < cost) return;
+  (entry.scouting ||= {})[schoolId] = Math.min(100, progress + 35);
+  S.hours -= cost;
+  save();
+  showTransferReport(id);
+}
+
+function portalContactBlock(entry, school, week) {
+  if (!week || S.ended) return 'The transfer portal is not open.';
+  if (entry.pursuit?.[school.id]?.lastWeek === week) return 'You already contacted this player this week.';
+  if (school.roster.length >= 95 || (school.nil || 0) < entry.cost) return 'Insufficient roster space or NIL budget.';
+  return '';
+}
+
+function sdTakeTransfer(id, gradeKey) {
+  const entry = availablePortalPlayers().find(player => player.id === id);
+  if (!entry) return;
+  const school = team();
+  const week = currentOffseason()?.portalWeek;
+  const blocked = portalContactBlock(entry, school, week);
+  if (blocked) return alert(blocked);
+
+  let gain = 18 + Math.round((user().recruit || 60) / 6);
+  let pitch;
+  if (gradeKey !== undefined) {
+    const player = S.teams[entry.from]?.roster.find(candidate => candidate.id === id);
+    if (!player || !revealedSchoolPriorities(entry.scouting?.[school.id]) ||
+        S.hours < SCHOOL_PITCH_HOURS || !Object.hasOwn(SCHOOL_GRADE_LABELS, gradeKey)) return;
+    pitch = evaluateSchoolPitch(player, schoolGradeProfile(school), gradeKey, true);
+    gain += pitch.bonus;
+    S.hours -= SCHOOL_PITCH_HOURS;
+  }
+
+  const bid = (entry.pursuit ||= {})[school.id] ||= { interest: 0, lastWeek: 0 };
+  bid.lastWeek = week;
+  bid.interest += gain;
+  if (pitch) bid.pitch = { ...pitch, gain };
+  save();
+  if (pitch) showTransferReport(id);
 }
 function sdAdvancePortal(){
  const m=sdInit(), human=team(), week=S.offseason.portalWeek;
@@ -1005,7 +1046,7 @@ function sdAdvancePortal(){
    }
   }
   const candidates=S.teams.filter(t=>t.id!==x.from&&t.roster.length<95&&(t.nil||0)>=x.cost&&x.pursuit[t.id]?.interest>0)
-   .map(t=>({t,score:x.pursuit[t.id].interest+t.prestige*3+rnd(0,12)})).sort((a,b)=>b.score-a.score);
+   .map(t=>({t,score:x.pursuit[t.id].interest+t.prestige*3+schoolPitchBonus(p,t,true)+rnd(0,12)})).sort((a,b)=>b.score-a.score);
   if(!candidates.length|| (week<4&&(week===1||Math.random()>.35)))continue;
   const t=candidates[0].t;
   from.roster.splice(from.roster.indexOf(p),1);t.roster.push(p);t.nil-=x.cost;x.to=t.id;
