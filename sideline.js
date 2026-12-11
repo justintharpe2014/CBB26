@@ -46,7 +46,8 @@ function sidelineOptions(moment) {
 function sidelineMoments(game, ours) {
   const role = user().role;
   const teams = [S.teams[game.a], S.teams[game.b]];
-  const edges = teams.map((school, index) => (unitStrength(school, 'OC') - unitStrength(teams[1 - index], 'DC')) * .95);
+  const edges = teams.map((school, index) => (unitStrength(school, 'OC') - unitStrength(teams[1 - index], 'DC')) * .95 +
+    weeklyTactics(school, teams[1 - index]).edge * 1.4);
   const kickers = teams.map(school => Math.max(55, ...school.roster.filter(p => p.pos === 'K').map(p => p.ovr)));
   return SIDELINE_SITUATIONS.map(([quarter, clock, spot, down, distance], index) => {
     const defense = role === 'DC' || (role === 'HC' && (index + ours) % 2 === 1);

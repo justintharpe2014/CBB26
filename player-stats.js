@@ -96,14 +96,15 @@ function gameStatOffense({ school, opponent, lineup, lines, points, margin, feat
   const receivers = statPool(lineup, { WR: [1.4, 1, .68, .24], TE: [.68, .23], HB: [.55, .24], FB: [.16] }, 'Catching');
   const rushers = statPool(lineup, { HB: [1.9, .68], FB: [.42, .1], QB: [.42, .08], WR: [.15] }, 'Vision');
   const blockers = statPool(lineup, { OT: [1.2, 1.2], OG: [.8, .8], C: [.65], TE: [.12] });
-  const coach = c(school.coach), oc = c(school.oc);
-  const plan = oc?.id === S.user ? oc.gamePlan : coach?.gamePlan;
+  const oc = c(school.oc);
+  const plan = weekGamePlan(school, 'OC');
   const styleRate = STAT_RUN_RATE[oc?.scheme] ?? .5;
-  const adjustedRate = (Number.isFinite(plan?.runPass) ? plan.runPass / 100 * .4 + styleRate * .6 : styleRate)
+  const adjustedRate = (plan ? plan.runPass / 100 * .62 + styleRate * .38 : styleRate)
     + (margin > 14 ? .07 : margin < -14 ? -.07 : 0);
-  const edge = unitStrength(school, 'OC') - unitStrength(opponent, 'DC');
-  const plays = roll(60, 78) + (plan?.tempo === 'Fast' ? 5 : plan?.tempo === 'Slow' ? -5 : 0);
-  const sacks = Math.max(0, Math.min(7, Math.round(roll(0, 4) - edge * .055)));
+  const tactics = weeklyTactics(school, opponent);
+  const edge = unitStrength(school, 'OC') - unitStrength(opponent, 'DC') + tactics.edge;
+  const plays = roll(60, 78) + (plan?.tempo ?? 0) * 5 + (weekGamePlan(opponent, 'OC')?.tempo ?? 0) * 2;
+  const sacks = Math.max(0, Math.min(7, Math.round(roll(0, 4) - edge * .055 + tactics.sacks)));
   const rushAtt = Math.min(plays - sacks - knownPassTD, Math.round(plays * Math.max(.25, Math.min(.75, adjustedRate))));
   const passAtt = plays - rushAtt - sacks;
   const accuracy = qb ? scoutingAttribute(qb, 'Short accuracy') - qb.ovr : 0;

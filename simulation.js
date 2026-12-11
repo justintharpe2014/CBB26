@@ -62,10 +62,13 @@ function projectedGameScores(g) {
   const a = S.teams[g.a], b = S.teams[g.b];
   // Compress large talent advantages slightly in the CFP for both teams.
   const strengthFactor = g.phase?.startsWith('CFP') ? .88 : 1;
-  const score = (off, def, home) => Math.max(0, Math.min(70, Math.round(
-    27 + strengthFactor * ((unitStrength(off, 'OC') - unitStrength(def, 'DC')) * .95
-    + (expected(off) - expected(def)) * .12) + home + rnd(-17, 17)
-  )));
+  const score = (off, def, home) => {
+    const plan = weeklyTactics(off, def);
+    return Math.max(0, Math.min(70, Math.round(
+      27 + strengthFactor * ((unitStrength(off, 'OC') - unitStrength(def, 'DC')) * .95
+      + (expected(off) - expected(def)) * .12 + plan.points) + home + rnd(-17, 17) * plan.variance
+    )));
+  };
   return [score(a, b, 2), score(b, a, 0)];
 }
 

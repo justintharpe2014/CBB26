@@ -512,18 +512,7 @@ function schemeBonus(t){
   }
 
   const u=user();
-  const plan=u.gamePlan||CAREER_DEFAULTS;
-
-  let bonus = u.role === "HC" ? schemeFit(t.roster || [], u.scheme) : 0;
-
-  if(plan.tempo==="Fast"){
-    bonus+=0.3;
-  }
-
-  if(plan.aggression==="Aggressive"){
-    bonus+=0.3;
-  }
-
+  const bonus = u.role === "HC" ? schemeFit(t.roster || [], u.scheme) : 0;
   return Math.max(-2,Math.min(3,bonus));
 }
 
@@ -837,16 +826,17 @@ window.sdGamePlan=function(){
         ${esc(u.scheme)}
       </p>
 
+      <div class="weekly-plan-fields" ${u.role === 'DC' ? 'hidden' : ''}>
       <label>
         Run / Pass Balance
         <input id="gpRun"
           type="range"
           min="0"
           max="100"
-          value="${p.runPass}">
+          value="${p.runPass}"
+          oninput="document.getElementById('gpRunValue').textContent=this.value+'% run preference'">
         <small>
-          0 = pass heavy;
-          100 = run heavy
+          <output id="gpRunValue" for="gpRun">${p.runPass}% run preference</output> · Adjusts the calls your staff favors.
         </small>
       </label>
 
@@ -869,17 +859,21 @@ window.sdGamePlan=function(){
             p.aggression
           )}
         </select>
+        <small>Aggressive calls increase scoring swings. Tempo changes the number of plays.</small>
       </label>
+      </div>
 
+      <div class="weekly-plan-fields" ${u.role === 'OC' ? 'hidden' : ''}>
       <label>
         Blitz Frequency
         <input id="gpBlitz"
           type="range"
           min="0"
           max="100"
-          value="${p.blitz}">
+          value="${p.blitz}"
+          oninput="document.getElementById('gpBlitzValue').textContent=this.value+'% pressure preference'">
+        <small><output id="gpBlitzValue" for="gpBlitz">${p.blitz}% pressure preference</output> · Compare their protection with your pass rush.</small>
       </label>
-
       <label>
         Coverage Preference
         <select id="gpCoverage">
@@ -889,12 +883,13 @@ window.sdGamePlan=function(){
           )}
         </select>
       </label>
+      </div>
 
       <label>
         <input id="gpKeyCalls"
           type="checkbox"
           ${p.keyCalls?"checked":""}>
-        Pause close rivalry, coaching tree, conference title, and playoff games for a late-game decision
+        Staff default · Pause big games for a close late-game call
       </label>
 
       <button onclick="sdSaveGamePlan()">

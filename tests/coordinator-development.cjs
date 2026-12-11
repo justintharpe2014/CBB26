@@ -107,6 +107,43 @@ async function run() {
     });
     assert.deepEqual(projection, [[1, 1], [0, 1], [0, 0]]);
 
+    const starterProjection = await page.evaluate(() => {
+      const school = {
+        id: team().id,
+        roster: [
+          { id: 'tackle-senior-a', pos: 'OT', yr: 4, ovr: 92 },
+          { id: 'tackle-senior-b', pos: 'OT', yr: 4, ovr: 91 },
+          { id: 'tackle-junior', pos: 'OT', yr: 3, ovr: 86 },
+          { id: 'tackle-young', pos: 'OT', yr: 1, ovr: 68 }
+        ]
+      };
+      const recruits = S.recruits;
+      const prospect = { id: 'tackle-commit', pos: 'OT', committed: school.id, stars: 3, ovr: 88 };
+      const project = () => sdRecruitingPriorities(school).find(row => row.pos === 'OT');
+      const details = row => [row.first.length, row.second.length, row.starterNeed, row.futureStarterNeed];
+      try {
+        S.recruits = [prospect];
+        const estimated = details(project());
+        prospect.scout = 35;
+        const scouted = details(project());
+        school.roster[2].redshirt = true;
+        const redshirt = details(project());
+        S.offseason = { year: S.year, portalWeek: 1 };
+        const offseason = project();
+        return {
+          estimated, scouted, redshirt, immediateIsCurrentYear: offseason.firstYear === S.year,
+          commitCounts: [offseason.first, offseason.second].map(list => list.filter(p => p.incoming).length)
+        };
+      } finally {
+        S.recruits = recruits;
+        delete S.offseason;
+      }
+    });
+    assert.deepEqual(starterProjection, {
+      estimated: [3, 2, 1, 1], scouted: [3, 2, 0, 1], redshirt: [3, 3, 0, 0],
+      immediateIsCurrentYear: true, commitCounts: [0, 1]
+    });
+
     await simulate(2);
     let active = await plans();
     assert.deepEqual(slots(active), [3, 3]);
@@ -159,7 +196,7 @@ async function run() {
     }
 
     assert.deepEqual(errors, []);
-    console.log('Passed recruiting priorities, exact position search, both three-slot AI units, manual priority, coordinator permissions, weekly progress, and IndexedDB reload.');
+    console.log('Passed two-season roster forecasts, exact position search, both three-slot AI units, manual priority, coordinator permissions, weekly progress, and IndexedDB reload.');
   } finally {
     await browser.close();
     server.close();
