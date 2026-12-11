@@ -263,6 +263,10 @@ function advance(year = S.year, week = S.week, offseasonId = offseasonActionId()
       showKeyCall();
       return;
     }
+    if (!sideline && !currentKeyCall() && currentUserGame()?.playStyle === 'sideline') {
+      startSideline(year, week);
+      return;
+    }
     if (S.week <= 12) {
       for (const game of S.games.filter(game => game.week === S.week && !game.played)) simGame(game);
     } else if (!simulatePostseasonWeek()) {

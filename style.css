@@ -491,6 +491,14 @@ dialog::backdrop {
   display: block;
 }
 
+.weekly-scout, .weekly-mode { margin-top: 8px; }
+.weekly-scout p { margin: 0 0 6px; }
+.weekly-mode { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.weekly-report-list { padding-left: 1.25em; }
+.weekly-report-list li + li { margin-top: 7px; }
+.weekly-result { display: block; }
+.weekly-plan-fields:not([hidden]) { display: grid; gap: 4px; }
+
 .office-rank-row {
   display: flex;
   justify-content: space-between;
@@ -663,6 +671,16 @@ dialog::backdrop {
   overflow-x: auto;
 }
 
-#recruiting-filters {
+.sd-needs-table th button {
+  display: block;
+  margin-top: 4px;
+}
+
+.sd-needs-table td div + div {
+  margin-top: 4px;
+}
+
+#recruiting-filters,
+#portal-filters {
   scroll-margin-top: 72px;
 }

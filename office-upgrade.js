@@ -180,6 +180,7 @@ function officeRankingsPage(school) {
 
 function officeDashboard(school, coach) {
   const games = officeSeasonGames();
+  const rankings = weeklyRankingHistory(games);
   const completed = games.filter(game => game.a === school.id || game.b === school.id)
     .sort((a, b) => b.week - a.week);
   const resultLabel = game => {
@@ -199,13 +200,21 @@ function officeDashboard(school, coach) {
       <div><h2>${esc(school.name)} Office</h2><small>${esc(coach.name)} · ${esc(role)} · ${school.wins}–${school.losses}</small></div>
       <button onclick="sdGamePlan()">Game Plan</button>
     </div>
-    ${seasonAdvanceCard(currentOffseason() || S.ended ? '' : officeMatchupMarkup(school))}
+    ${seasonAdvanceCard(currentOffseason() || S.ended ? '' : officeMatchupMarkup(school, rankings))}
     ${completed.length ? `<details class="card office-fold">
       <summary>Latest result · ${resultLabel(completed[0])}</summary>
-      <ul>${completed.map(game => `<li>${esc(game.phase === 'regular' ? 'Week ' + game.week : game.phase === 'conference' ? 'Conference championship' : game.phase || 'Week ' + game.week)}
-        · ${resultLabel(game)}${game.sideline ? sidelineRecap(game.sideline.calls) : ''}</li>`).join('')}</ul>
+      <ul>${completed.map(game => {
+        const side = Number(game.b === school.id);
+        const box = game.boxScore?.[side];
+        const opposing = game.boxScore?.[1 - side];
+        let stats = '';
+        if (box && coach.role !== 'DC') stats += `<small class="weekly-result">Offense · ${box.rushAtt} rushes, ${box.passAtt} passes · ${box.rushYards + box.passYards} yards</small>`;
+        if (opposing && coach.role !== 'OC') stats += `<small class="weekly-result">Defense · ${opposing.sacks} sacks · ${opposing.rushYards + opposing.passYards} yards allowed</small>`;
+        return `<li>${esc(game.phase === 'regular' ? 'Week ' + game.week : game.phase === 'conference' ? 'Conference championship' : game.phase || 'Week ' + game.week)}
+          · ${resultLabel(game)}${stats}${game.sideline ? sidelineRecap(game.sideline.calls) : ''}</li>`;
+      }).join('')}</ul>
     </details>` : ''}
-    ${officeRankSummary(weeklyRankingHistory(games), school, coach.role)}
+    ${officeRankSummary(rankings, school, coach.role)}
     <details class="card office-fold">
       <summary>Coach's Inbox · ${recentLoss
         ? esc(lastLoss.name) + ' chose ' + esc(lastLoss.destination) : S.news.length + ' messages'}</summary>

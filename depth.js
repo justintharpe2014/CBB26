@@ -928,18 +928,21 @@ function availablePortalPlayers() {
 function sdPortal() {
   const school = team();
   const prospects = availablePortalPlayers();
-  const positions = [...new Set(prospects.map(entry => entry.pos))].sort();
-  if (!positions.includes(portalPosition)) portalPosition = '';
-  const matches = prospects.filter(entry => !portalPosition || entry.pos === portalPosition).sort((a, b) => b.ovr - a.ovr);
+  const positions = new Set(prospects.map(entry => sdProjectionPosition(entry.pos)));
+  if (portalPosition && !sdCanRecruitProspect({ pos: portalPosition })) portalPosition = '';
+  if (portalPosition) positions.add(portalPosition);
+  const matches = prospects.filter(entry => !portalPosition || sdProjectionPosition(entry.pos) === portalPosition).sort((a, b) => b.ovr - a.ovr);
   const week = currentOffseason()?.portalWeek;
   return `<div class="row office-heading"><h2>Transfer Portal · ${S.year}</h2>
     <button onclick="openDynastyScreen('School Grades')">School Grades</button></div>
+    ${currentOffseason() ? sdNeedsPanel(school) : ''}
+    <div id="portal-filters">
     <p>${matches.length} available${matches.length > 60 ? ' · first 60 shown' : ''} · ${school.roster.length}/95 roster spots
       · $${school.nil || 0}k NIL · ${S.hours} recruiting hours</p>
     <label>Position <select onchange="portalPosition=this.value;render()">
       <option value="">All positions</option>
-      ${positions.map(pos => `<option value="${esc(pos)}" ${pos === portalPosition ? 'selected' : ''}>${esc(pos)}</option>`).join('')}
-    </select></label>
+      ${[...positions].sort().map(pos => `<option value="${esc(pos)}" ${pos === portalPosition ? 'selected' : ''}>${esc(pos)}</option>`).join('')}
+    </select></label></div>
     ${matches.length ? `<div class="grid">${matches.slice(0, 60).map(entry => {
       const source = S.teams[entry.from];
       const player = source?.roster.find(p => p.id === entry.id);
@@ -1050,6 +1053,8 @@ function sdAdvancePortal(){
   if(!candidates.length|| (week<4&&(week===1||Math.random()>.35)))continue;
   const t=candidates[0].t;
   from.roster.splice(from.roster.indexOf(p),1);t.roster.push(p);t.nil-=x.cost;x.to=t.id;
+  gradeCache.schools.delete(from.id);
+  gradeCache.schools.delete(t.id);
   if(t.id===human.id)addNews('TRANSFER: '+p.name+' joins '+t.name);
  }
 }

@@ -81,6 +81,7 @@ async function run() {
     const scout = modal.getByRole('button', { name: 'Scout', exact: true });
     await scout.click();
     assert.ok(await modal.getByText('Priority 1 · Playing time', { exact: true }).isVisible());
+    assert.ok(await modal.getByText(/playing time · 0 projected ahead · 1 starting spot/).isVisible());
     assert.equal(await modal.locator('details .scout-ratings').getByText('Unknown', { exact: true }).count(), 2);
     assert.equal((await stats()).filter(value => /^\d+$/.test(value)).length, 3);
     await scout.click();
@@ -155,7 +156,7 @@ async function run() {
     }, setup.identity);
     assert.deepEqual(signed, { overall: 70, attributes: skillRatings });
 
-    const portalIds = await page.evaluate(() => {
+    const { portalIds, outgoing } = await page.evaluate(() => {
       const school = team();
       const source = S.teams.find(t => t.id !== school.id);
       const [gem, bust] = source.roster.filter(player => player.pos === 'WR');
@@ -164,12 +165,24 @@ async function run() {
       sdInit().transfers = [gem, bust].map(p => ({
         id: p.id, name: p.name, pos: p.pos, ovr: p.ovr, from: source.id, to: null, year: S.year, cost: 30
       }));
-      return [gem.id, bust.id];
+      const outbound = school.roster.find(p => p.pos === 'WR');
+      sdInit().transfers.push({
+        id: outbound.id, name: outbound.name, pos: outbound.pos, ovr: outbound.ovr,
+        from: school.id, to: null, year: S.year, cost: 30
+      });
+      return { portalIds: [gem.id, bust.id], outgoing: outbound.id };
     });
     page.once('dialog', dialog => dialog.accept());
     await main.getByRole('button', { name: 'Open transfer portal', exact: true }).click();
     const transfer = name => main.locator('article.card').filter({ hasText: name })
       .getByRole('button', { name: 'Scouting Report', exact: true }).click();
+    await main.getByText('Full position breakdown', { exact: true }).click();
+    assert.ok(await main.getByText(/^In portal ·/).isVisible());
+    await main.getByRole('button', { name: 'Find C transfers', exact: true }).click();
+    const portalPosition = main.getByRole('combobox', { name: 'Position', exact: true });
+    assert.equal(await portalPosition.inputValue(), 'C');
+    assert.ok(await main.getByText('No transfers available for this selection.').isVisible());
+    await portalPosition.selectOption('WR');
     await transfer('Portal Upside');
     assert.equal((await stats()).filter(value => value === '—').length, 6);
     const portalScout = modal.getByRole('button', { name: /^Scout ·/ });
@@ -205,6 +218,7 @@ async function run() {
     const portalGem = main.locator('article.card').filter({ hasText: 'Portal Upside' });
     await transfer('Portal Upside');
     assert.equal(await pitchGrade.locator('option').count(), 11);
+    assert.ok(await modal.getByText(new RegExp((year + 1) + ' playing time · .* · 3 starting spots')).isVisible());
     const portalHoursBefore = await page.evaluate(() => S.hours);
     await pitch.click();
     assert.match(await modal.getByRole('status').innerText(), /priority bonus/);
@@ -217,14 +231,21 @@ async function run() {
     await close();
     assert.ok(await portalGem.getByRole('button', { name: 'Contacted', exact: true }).isDisabled());
     await page.evaluate(() => { Math.random = () => .5; });
+    await page.evaluate(id => {
+      const outbound = S.management.transfers.find(p => p.id === id);
+      const destination = S.teams.find(t => t.id !== outbound.from && t.roster.length < 95 && t.nil >= outbound.cost);
+      outbound.pursuit = { [destination.id]: { interest: 100, lastWeek: 4 } };
+    }, outgoing);
     await main.getByRole('button', { name: 'Sim Portal Week', exact: true }).click();
-    const moved = await page.evaluate(id => {
+    const moved = await page.evaluate(({ id, outgoing }) => {
       const entry = S.management.transfers.find(p => p.id === id);
       const player = team().roster.find(p => p.id === id);
+      const row = sdRecruitingPriorities(team()).find(row => row.pos === 'WR');
       return { signed: entry.to === team().id && !!player, gone: !S.teams[entry.from].roster.some(p => p.id === id),
+        forecastUpdated: row.first.filter(p => p.id === id).length === 1 && !row.first.some(p => p.id === outgoing),
         attrs: SCOUTING_GROUPS.WR.skills.map(skill => String(scoutingAttribute(player, skill))) };
-    }, portalIds[0]);
-    assert.deepEqual(moved, { signed: true, gone: true, attrs: portalRatings });
+    }, { id: portalIds[0], outgoing });
+    assert.deepEqual(moved, { signed: true, gone: true, forecastUpdated: true, attrs: portalRatings });
     assert.deepEqual(errors, []);
     console.log('Passed school grades, hidden priorities, targeted recruiting and portal pitches, once-per-week guards, signing ratings, and IndexedDB reload.');
   } finally {

@@ -18,25 +18,25 @@ function currentUserGame() {
 function pauseForKeyCall() {
   const pending = currentKeyCall();
   if (pending) return !pending.choice;
-  if (!user().gamePlan?.keyCalls) return false;
-
   const school = team();
   const game = currentUserGame();
-  if (!game ||
-      !(game.rivalry || game.phase === 'conference' || game.phase?.startsWith('CFP') || formerCoordinatorMatchup(game))) return false;
+  if (!game || game.playStyle === 'sim' || game.playStyle === 'sideline') return false;
+  if (game.playStyle !== 'moments' && (!user().gamePlan?.keyCalls ||
+      !(game.rivalry || game.phase === 'conference' || game.phase?.startsWith('CFP') || formerCoordinatorMatchup(game)))) return false;
 
   const home = game.a === school.id;
   const opposition = S.teams[home ? game.b : game.a];
-  const defense = user().role === 'DC';
+  const [a, b] = projectedGameScores(game);
+  const margin = home ? a - b : b - a;
+  const defense = user().role === 'DC' || (user().role === 'HC' && game.playStyle === 'moments' && margin > 0);
   const offense = defense ? opposition : school;
   const defenders = defense ? school : opposition;
-  const [a, b] = projectedGameScores(game);
-  const leading = (home ? a - b : b - a) * (defense ? -1 : 1);
+  const leading = margin * (defense ? -1 : 1);
   const snapshot = {
     year: S.year, week: S.week, a: game.a, b: game.b, phase: game.phase, schoolId: school.id,
     scores: [a, b]
   };
-  if (leading > 0 || leading < (defense ? -7 : -3)) {
+  if (leading > 0 || leading < (defense || game.playStyle === 'moments' ? -7 : -3)) {
     S.keyCall = { ...snapshot, choice: 'auto' };
     return false;
   }
@@ -47,7 +47,8 @@ function pauseForKeyCall() {
     return players.length ? Math.max(...players.map(p => p.ovr)) : 60;
   };
   const kicker = Math.max(55, ...school.roster.filter(p => p.pos === 'K').map(p => p.ovr));
-  const conversion = clamp(52 + (unitStrength(offense, 'OC') - unitStrength(defenders, 'DC')) * 1.1, 25, 78);
+  const conversion = clamp(52 + (unitStrength(offense, 'OC') - unitStrength(defenders, 'DC')) * 1.1 +
+    weeklyTactics(offense, defenders).edge * 1.4, 25, 78);
   const options = defense ? [
     { id: 'blitz', label: 'Blitz', chance: clamp(100 - conversion + (groupRating(['DE', 'DT', 'OLB', 'MLB']) - 70) / 2, 20, 85) },
     { id: 'coverage', label: 'Play coverage', chance: clamp(100 - conversion + (groupRating(['CB', 'FS', 'SS']) - 70) / 2, 20, 85) }
@@ -81,7 +82,9 @@ function showKeyCall() {
   const margin = call.defense ? ours - theirs : theirs - ours;
   const context = call.defense
     ? 'A stop ends the drive. A touchdown is worth 7 with the extra point.'
-    : margin === 3 ? 'A field goal sends the game to overtime. A touchdown wins.'
+    : margin === 7 ? 'A touchdown sends the game to overtime. A field goal leaves you behind.'
+      : margin > 3 ? 'A touchdown wins. A field goal leaves you behind.'
+      : margin === 3 ? 'A field goal sends the game to overtime. A touchdown wins.'
       : margin === 0 ? 'Either score wins. No score sends the game to overtime.'
         : 'Either score wins. A failed play leaves the score as it stands.';
   dialog.innerHTML = `<h2>Key play vs. ${esc(opponent.name)}</h2>

@@ -8,7 +8,7 @@ const SCHOOL_GRADE_LABELS = {
   stability: ['Coaching stability', 'AD support, contract length, and coordinator continuity.'],
   development: ['Player development', 'Staff development ratings and recent roster improvement.'],
   nil: ['NIL resources', 'The NIL budget currently available to your program.'],
-  playingTime: ['Playing time', 'How much returning talent is ahead of the prospect.'],
+  playingTime: ['Playing time', 'The projected depth chart in the prospect’s first season.'],
   fit: ['Scheme fit', 'How well the player’s archetype fits your coordinators’ schemes.']
 };
 
@@ -61,11 +61,9 @@ function schoolGradeProfile(school) {
   const growthRate = growth.reduce((sum, player) => sum + (player.growthAmount || 0), 0) / Math.max(1, growth.length);
   const lineup = school.roster.map(player => player.ovr).sort((a, b) => b - a).slice(0, 44);
   const overall = lineup.reduce((sum, rating) => sum + rating, 0) / Math.max(1, lineup.length);
-  const depth = Object.create(null);
-  for (const player of school.roster) {
-    if (player.yr >= 4) continue;
-    (depth[sdPosition(player.pos)] ||= []).push(player.ovr);
-  }
+  const pool = sdProjectionPool(school);
+  const recruitDepth = sdProjectedDepth(pool, S.year + 1);
+  const portalDepth = currentOffseason() ? sdProjectedDepth(pool, S.year) : recruitDepth;
 
   const grades = {
     prestige: 25 + reputation * .75,
@@ -79,7 +77,7 @@ function schoolGradeProfile(school) {
     development: staffDevelopment * .8 + 8 + Math.min(15, growthRate * 4),
     nil: 38 + Math.min(62, (school.nil || 0) / 56)
   };
-  return { grades, depth, offense: oc?.scheme, defense: dc?.scheme };
+  return { grades, recruitDepth, portalDepth, offense: oc?.scheme, defense: dc?.scheme };
 }
 
 function schoolPriorityKeys(player, transfer = false) {
@@ -89,12 +87,20 @@ function schoolPriorityKeys(player, transfer = false) {
   return Array.from({ length: 3 }, (_, offset) => SCHOOL_PITCH_GRADES[(first + offset * 4) % SCHOOL_PITCH_GRADES.length]);
 }
 
+function projectedPlayingTime(profile, player, transfer) {
+  const pos = sdProjectionPosition(player.pos);
+  const rating = transfer ? player.ovr : sdRecruitRating(player);
+  const depth = (transfer ? profile.portalDepth : profile.recruitDepth)[pos] || [];
+  const ahead = depth.filter(teammate => teammate.id !== player.id && teammate.rating >= rating + 3).length;
+  return { ahead, slots: STAT_STARTERS[pos] || 1, year: transfer && currentOffseason() ? S.year : S.year + 1 };
+}
+
 function prospectSchoolGrade(profile, player, key, transfer = false) {
   if (key === 'playingTime') {
-    const rating = transfer ? player.ovr : 25 + (player.stars || 2) * 11;
-    const returning = profile.depth[sdPosition(player.pos)] || [];
-    const playersAhead = returning.filter(ovr => ovr >= rating + 3).length;
-    return gradeNumber(96 - Math.min(58, playersAhead * (['WR', 'CB', 'DE', 'DT', 'OT', 'OG'].includes(player.pos) ? 9 : 14)));
+    const { ahead, slots } = projectedPlayingTime(profile, player, transfer);
+    const competition = Math.max(0, ahead - slots + 1);
+    const occupied = ahead - competition;
+    return gradeNumber(96 - Math.min(58, occupied * 2 + competition * (slots > 1 ? 9 : 14)));
   }
   if (key === 'fit') {
     const style = scoutingStyle(player)[0];
@@ -144,6 +150,7 @@ function schoolPitchMarkup(player, school, { transfer = false, progress = 0, blo
   const priorities = schoolPriorityKeys(player, transfer);
   const discovered = priorities.slice(0, revealedSchoolPriorities(progress));
   const sortedGrades = [...discovered, ...SCHOOL_PITCH_GRADES.filter(key => !discovered.includes(key))];
+  const { ahead, slots, year } = projectedPlayingTime(profile, player, transfer);
   return `<details class="card office-fold" ${discovered.length ? 'open' : ''}><summary>School Fit</summary>
     <dl class="scout-ratings">${priorities.map((key, index) => discovered.includes(key)
       ? `<div><dt>Priority ${index + 1} · ${SCHOOL_GRADE_LABELS[key][0]}</dt>
@@ -151,7 +158,8 @@ function schoolPitchMarkup(player, school, { transfer = false, progress = 0, blo
       : `<div><dt>Priority ${index + 1}</dt><dd>Unknown</dd></div>`).join('')}</dl>
     ${last ? `<p role="status">Last pitch · ${SCHOOL_GRADE_LABELS[last.key][0]} (${last.grade})
       · +${last.gain} interest · +${last.bonus} priority bonus</p>` : ''}
-    ${discovered.length ? `<form class="row school-pitch" onsubmit="event.preventDefault();${transfer ? 'sdTakeTransfer' : 'pitchRecruitGrade'}('${player.id}',this.elements.grade.value)">
+    ${discovered.length ? `<p class="muted">${year} playing time · ${ahead} projected ahead · ${slots} starting ${slots === 1 ? 'spot' : 'spots'}</p>
+    <form class="row school-pitch" onsubmit="event.preventDefault();${transfer ? 'sdTakeTransfer' : 'pitchRecruitGrade'}('${player.id}',this.elements.grade.value)">
       <label>School grade to pitch <select name="grade" ${blocked ? 'disabled' : ''}>
         ${sortedGrades.map(key => {
           const rank = discovered.indexOf(key);
