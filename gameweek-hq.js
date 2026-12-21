@@ -152,11 +152,13 @@ function officeMatchupMarkup(school, history) {
     ${reunion ? `<p class="gold">Coaching Tree Matchup · Former coordinator ${esc(reunion.staff.name)}</p>` : ''}
     ${game.rivalry ? `<p class="muted">${esc(game.rivalry)}</p>` : ''}
     <div class="weekly-scout"><p>${esc(primary)}</p><button onclick="openWeeklyScouting()">Scouting Report</button></div>
-    ${game.week === S.week ? `<label class="weekly-mode">This game's mode
+    ${game.week === S.week ? `<div class="weekly-play-actions">
+      <button class="field-play-button" onclick="playOnField()" ${currentKeyCall() || currentSideline() || currentOffseason() ? 'disabled' : ''}>Play on the Field</button>
+      <label class="weekly-mode">This game's mode
       <select onchange="setWeeklyPlayStyle(this.value,${S.year},${S.week})">
         ${Object.entries(WEEK_PLAY_STYLES).map(([mode, label]) =>
           `<option value="${mode}" ${(game.playStyle || 'default') === mode ? 'selected' : ''}>${label}</option>`).join('')}
-      </select></label>` : ''}`;
+      </select></label></div>` : ''}`;
 }
 
 function openWeeklyScouting() {

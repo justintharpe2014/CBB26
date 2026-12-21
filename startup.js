@@ -601,9 +601,15 @@
     }
   };
 
-  window.sdExportCareer = function () {
+  window.sdExportCareer = async function () {
     try {
       const snapshot = currentSnapshot();
+      const filename = "saturday-dynasty-" + snapshot.year + "-week-" + snapshot.week + ".json";
+
+      if (window.sdShareBackup) {
+        await window.sdShareBackup(filename, snapshot.data);
+        return;
+      }
 
       const blob = new Blob(
         [snapshot.data],
@@ -620,12 +626,7 @@
 
       link.href = url;
 
-      link.download =
-        "saturday-dynasty-" +
-        snapshot.year +
-        "-week-" +
-        snapshot.week +
-        ".json";
+      link.download = filename;
 
       document.body.appendChild(link);
 
