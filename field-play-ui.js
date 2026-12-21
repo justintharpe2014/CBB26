@@ -131,6 +131,8 @@ function showFieldMatch(dialog, match, submit) {
       '<button data-field="target-' + index + '" aria-label="Pass to receiver ' + key + '">' + key + '</button>'
     ).join('') + '</div>',
     '<button data-field="switch">Switch</button><button data-field="tackle">Tackle</button></div>',
+    '<div data-point-choice hidden><button data-field="extra">Kick Extra Point</button>',
+    '<button data-field="two">Go for Two</button></div>',
     '<button class="field-submit" data-field="finish" hidden>Save Result &amp; Advance</button>',
     '</div></div></div>'
   ].join('');
@@ -232,6 +234,7 @@ function showFieldMatch(dialog, match, submit) {
       submit();
     } else if (id === 'quick-pass' && match.userOffense) match.quickPass();
     else if (id.startsWith('target-') && match.userOffense) match.pass(Number(id.at(-1)));
+    else if (id === 'extra' || id === 'two') match.chooseConversion(id);
     else if (id === 'switch') match.switchDefender();
     else if (id === 'tackle') match.tackle();
     else match.start(id);
@@ -264,21 +267,27 @@ function showFieldMatch(dialog, match, submit) {
     const ready = match.stage === 'ready';
     const live = match.stage === 'live';
     const final = match.stage === 'final';
+    const choosePoint = match.stage === 'point-choice';
     const seconds = Math.ceil(match.clock);
     const distance = match.line === 100 ? 'Goal' : match.line - match.spot;
     const territory = match.spot > 50 ? 'OPP ' + (100 - match.spot) : match.spot === 50 ? '50' : 'OWN ' + match.spot;
-    setText(clock, final ? 'FINAL' : match.quarter > 4 ? 'OT' : 'Q' + match.quarter + ' · ' +
-      Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'));
-    setText(down, final ? '' : ['1st', '2nd', '3rd', '4th'][match.down - 1] + ' & ' + distance + ' · ' + territory);
+    const quarter = match.quarter > 4 ? 'OT' : 'Q' + match.quarter;
+    const timeLeft = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    setText(clock, final ? 'FINAL' : match.quarter > 4 ? quarter : quarter + ' · ' + timeLeft);
+    const situation = ['1st', '2nd', '3rd', '4th'][match.down - 1] + ' & ' + distance + ' · ' + territory;
+    setText(down, final ? '' : choosePoint ? 'Point after touchdown' : match.twoPointTry ? '2-PT TRY · ' + territory : situation);
     const carrier = live && !match.throwing ? match.carrier.player?.name : null;
     const detail = carrier ? carrier + ' · ' + match.message : match.message;
     setText(note, final ? (match.score[0] > match.score[1] ? 'You won' : 'You lost') + ' · ' + detail : detail);
     scores.forEach((node, i) => setText(node, String(match.score[i])));
     find('[data-ready]').hidden = !ready;
     find('[data-live]').hidden = !live;
+    find('[data-point-choice]').hidden = !choosePoint;
+    visible('extra', choosePoint && !match.mustGoForTwo);
+    visible('two', choosePoint);
     visible('run', match.userOffense);
     visible('pass', match.userOffense);
-    visible('kick', match.userOffense && match.spot >= 55);
+    visible('kick', match.userOffense && match.spot >= 55 && !match.twoPointTry);
     visible('punt', match.userOffense && match.down === 4 && match.quarter <= 4);
     visible('defend', match.userDefense);
     visible('watch', !match.userOffense && !match.userDefense);
@@ -289,7 +298,7 @@ function showFieldMatch(dialog, match, submit) {
     visible('quick-pass', passing);
     find('[data-targets]').hidden = !passing;
     visible('finish', final);
-    stick.classList.toggle('field-stick-inactive', final || (!match.userOffense && !match.userDefense));
+    stick.classList.toggle('field-stick-inactive', final || choosePoint || (!match.userOffense && !match.userDefense));
     markers = drawField(canvas, match, time);
     if (!final) animation = requestAnimationFrame(update);
   };
