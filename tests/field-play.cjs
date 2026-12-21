@@ -73,7 +73,10 @@ async function run() {
       const caught = m.carrier.index === target;
       m.carrier.y = 100;
       m.tick(.028, { x: 0, y: 0 });
-      const scored = m.score[0] === 7 && m.box[0].passTD === 1 && m.box[0].passAtt === 1;
+      const hadChoice = m.stage === 'point-choice' && m.score[0] === 6;
+      m.chooseConversion('extra');
+      const scored = hadChoice && m.score[0] === 7 && m.box[0].xpMade === 1 &&
+        m.box[0].passTD === 1 && m.box[0].passAtt === 1;
       m.start('defend');
       m.switchDefender();
       m.tackle();
@@ -188,9 +191,24 @@ async function run() {
 
     // Fast-forward the live runner so the ordinary end-of-play and season save paths run.
     await page.evaluate(() => {
+      match.clock = 0;
       match.carrier.y = 100;
       match.tick(.01, { x: 0, y: 0 });
     });
+    const afterTouchdown = await page.evaluate(() => ({
+      points: match.score[0], stage: match.stage, clock: match.clock
+    }));
+    assert.equal(afterTouchdown.points, 6);
+    assert.equal(afterTouchdown.stage, 'point-choice');
+    await modal.getByRole('button', { name: 'Kick Extra Point', exact: true }).waitFor();
+    await modal.getByRole('button', { name: 'Go for Two', exact: true }).tap();
+    await modal.getByText('2-PT TRY · OPP 3', { exact: true }).waitFor();
+    await modal.getByRole('button', { name: 'Run', exact: true }).tap();
+    await page.evaluate(() => {
+      match.carrier.y = 100;
+      match.tick(.01, { x: 0, y: 0 });
+    });
+    assert.equal(await page.evaluate(() => match.clock), afterTouchdown.clock);
     await modal.getByRole('button', { name: 'Save Result & Advance' }).tap();
     await page.waitForFunction(week => S.week === week, fixture.week + 1);
     await page.waitForFunction(() => document.querySelector('#sd-save-status').textContent.includes('Saved:'));
@@ -198,9 +216,10 @@ async function run() {
       const game = S.games.find(g => g.a === a && g.b === b && g.week === week);
       const own = Number(teamId === game.b);
       return { played: game.played, points: [game.sa, game.sb][own], rushes: game.boxScore[own].rushAtt,
-        rushingTD: game.boxScore[own].rushTD, weeksAdvanced: S.week - week };
+        rushingTD: game.boxScore[own].rushTD, twoPoint: game.boxScore[own].twoPoint,
+        extraPointAttempts: game.boxScore[own].xpAtt, weeksAdvanced: S.week - week };
     }, fixture);
-    const expected = { played: true, points: 7, rushes: 1, rushingTD: 1, weeksAdvanced: 1 };
+    const expected = { played: true, points: 8, rushes: 1, rushingTD: 1, twoPoint: 1, extraPointAttempts: 0, weeksAdvanced: 1 };
     assert.deepEqual(await result(), expected);
 
     await page.reload();
