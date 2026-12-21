@@ -75,7 +75,7 @@ function projectedGameScores(g) {
 function simGame(g){
  if(g.played)throw Error('Duplicate game simulation');
  let a=S.teams[g.a],b=S.teams[g.b];
- [g.sa, g.sb] = sidelineScores(g) || keyCallScores(g) || projectedGameScores(g);
+ [g.sa, g.sb] = fieldPlayResult(g)?.scores || sidelineScores(g) || keyCallScores(g) || projectedGameScores(g);
  if(g.sa===1)g.sa=0;
  if(g.sb===1)g.sb=0;
  if(g.sa===g.sb){if(Math.random()<.5)g.sa+=3;else g.sb+=3;}

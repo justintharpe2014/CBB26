@@ -1,0 +1,23 @@
+.ios-app header,
+.ios-app nav,
+.ios-app main {
+  padding-left: max(14px, env(safe-area-inset-left));
+  padding-right: max(14px, env(safe-area-inset-right));
+}
+
+.ios-app header {
+  padding-top: calc(22px + env(safe-area-inset-top));
+}
+
+.ios-app nav {
+  top: env(safe-area-inset-top);
+}
+
+.ios-app main {
+  padding-bottom: calc(80px + env(safe-area-inset-bottom));
+}
+
+.ios-app input,
+.ios-app select {
+  font-size: max(16px, 1em);
+}

@@ -1,0 +1,8 @@
+{
+  "appId": "com.justintharpe.saturdaydynasty",
+  "appName": "Saturday Dynasty",
+  "webDir": "www",
+  "ios": {
+    "backgroundColor": "#091320"
+  }
+}

@@ -259,11 +259,12 @@ function advance(year = S.year, week = S.week, offseasonId = offseasonActionId()
       showSideline();
       return;
     }
-    if (!sideline && pauseForKeyCall()) {
+    const playedOnField = fieldPlayResult(currentUserGame());
+    if (!playedOnField && !sideline && pauseForKeyCall()) {
       showKeyCall();
       return;
     }
-    if (!sideline && !currentKeyCall() && currentUserGame()?.playStyle === 'sideline') {
+    if (!playedOnField && !sideline && !currentKeyCall() && currentUserGame()?.playStyle === 'sideline') {
       startSideline(year, week);
       return;
     }

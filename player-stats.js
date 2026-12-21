@@ -183,9 +183,10 @@ function recordPlayerGameStats(game) {
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   const roll = (min, max) => min + Math.floor(random() * (max - min + 1));
   const lineups = teams.map(playerStatLineup);
-  const lines = teams.map(() => new Map());
+  const field = fieldPlayResult(game);
+  const lines = field?.lines || teams.map(() => new Map());
   const scoringPlays = [...(game.sideline?.calls || []), game.keyCall];
-  const offenses = teams.map((school, i) => gameStatOffense({
+  const offenses = field?.boxes || teams.map((school, i) => gameStatOffense({
     school, opponent: teams[1 - i], lineup: lineups[i], lines: lines[i], points: scores[i],
     margin: scores[i] - scores[1 - i], random, roll,
     featured: scoringPlays.reduce((counts, play) => {
@@ -201,11 +202,13 @@ function recordPlayerGameStats(game) {
   }));
   game.boxScore = teams.map((school, i) => {
     const gameLines = lines[i];
-    gameStatDefense(lineups[i], gameLines, offenses[1 - i], random);
-    for (const [pos, players] of Object.entries(lineups[i])) {
-      const isSpecialist = pos === 'K' || pos === 'P';
-      for (const player of players.slice(0, STAT_STARTERS[pos] || 1)) {
-        if (!isSpecialist || gameLines.has(player)) addPlayerGameStats(gameLines, player, { starts: 1 });
+    if (!field) {
+      gameStatDefense(lineups[i], gameLines, offenses[1 - i], random);
+      for (const [pos, players] of Object.entries(lineups[i])) {
+        const isSpecialist = pos === 'K' || pos === 'P';
+        for (const player of players.slice(0, STAT_STARTERS[pos] || 1)) {
+          if (!isSpecialist || gameLines.has(player)) addPlayerGameStats(gameLines, player, { starts: 1 });
+        }
       }
     }
 
