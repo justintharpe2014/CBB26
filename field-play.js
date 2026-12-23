@@ -1,7 +1,7 @@
 /* The snap engine uses yards as its coordinate system, with the offense moving upfield. */
 const FIELD_WIDTH = 53.33;
 const FIELD_TARGETS = ['A', 'B', 'X', 'Y'];
-const FIELD_QUARTER = 75;
+const FIELD_QUARTER = { min: 60, max: 300, step: 15, default: 105 };
 const FIELD_ROUTES = [[11, 12], [28, 0], [8, 11], [6, -15]];
 // The corners take the outside receivers. The middle and strong-side linebackers
 // handle the shallow routes so neither safety has to abandon deep coverage.
@@ -10,8 +10,18 @@ const fieldClamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const fieldDistance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const fieldRating = (athlete, skill) => athlete.ratings[skill] ?? athlete.overall;
 
+function normalizeFieldQuarterLength(seconds) {
+  if (!Number.isFinite(seconds)) return FIELD_QUARTER.default;
+  const rounded = Math.round(seconds / FIELD_QUARTER.step) * FIELD_QUARTER.step;
+  return fieldClamp(rounded, FIELD_QUARTER.min, FIELD_QUARTER.max);
+}
+
+function formatFieldTime(seconds) {
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
+
 class FieldMatch {
-  constructor(teams, role = 'HC', random = Math.random) {
+  constructor(teams, role = 'HC', random = Math.random, quarterLength) {
     this.teams = teams;
     this.role = role;
     this.random = random;
@@ -26,7 +36,8 @@ class FieldMatch {
       rushAtt: 0, rushYards: 0, rushTD: 0, sacks: 0, runStops: 0
     }));
     this.quarter = 1;
-    this.clock = FIELD_QUARTER;
+    this.quarterLength = normalizeFieldQuarterLength(quarterLength);
+    this.clock = this.quarterLength;
     this.possession = 0;
     this.spot = 25;
     this.line = 35;
@@ -649,7 +660,7 @@ class FieldMatch {
           return;
         }
         this.quarter++;
-        this.clock = this.quarter < 5 ? FIELD_QUARTER : 0;
+        this.clock = this.quarter < 5 ? this.quarterLength : 0;
         if (this.quarter === 3 || this.quarter === 5) {
           this.possession = Number(this.quarter === 3);
           this.spot = this.quarter === 3 ? 25 : 75;
@@ -682,7 +693,7 @@ function playOnField() {
     name: school.name, offense: unitStrength(school, 'OC'), defense: unitStrength(school, 'DC'),
     runRate: STAT_RUN_RATE[c(school.oc)?.scheme], lineup: playerStatLineup(school)
   }));
-  const match = new FieldMatch(teams, user().role);
+  const match = new FieldMatch(teams, user().role, Math.random, S.fieldQuarterLength);
   showFieldMatch(dialog, match, () => {
     if (S.year !== matchYear || S.week !== matchWeek || currentUserGame() !== game) return;
     const ordered = values => home ? values : [...values].reverse();

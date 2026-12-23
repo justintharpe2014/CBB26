@@ -154,6 +154,7 @@ function officeMatchupMarkup(school, history) {
     <div class="weekly-scout"><p>${esc(primary)}</p><button onclick="openWeeklyScouting()">Scouting Report</button></div>
     ${game.week === S.week ? `<div class="weekly-play-actions">
       <button class="field-play-button" onclick="playOnField()" ${currentKeyCall() || currentSideline() || currentOffseason() ? 'disabled' : ''}>Play on the Field</button>
+      <button type="button" onclick="openFieldSettings()">Quarter Length · ${formatFieldTime(normalizeFieldQuarterLength(S.fieldQuarterLength))}</button>
       <label class="weekly-mode">This game's mode
       <select onchange="setWeeklyPlayStyle(this.value,${S.year},${S.week})">
         ${Object.entries(WEEK_PLAY_STYLES).map(([mode, label]) =>

@@ -123,6 +123,7 @@ async function run() {
     await page.getByRole('button', { name: 'Play on the Field', exact: true }).tap();
     const modal = page.locator('.field-dialog');
     await modal.getByRole('heading', { name: 'On the Field' }).waitFor();
+    await modal.getByText('Q1 · 1:45', { exact: true }).waitFor();
     await page.waitForFunction(() => {
       const canvas = document.querySelector('.field-canvas');
       return canvas?.width && canvas.height && canvas.getContext('2d').getImageData(10, 10, 1, 1).data[3] === 255;
@@ -172,7 +173,35 @@ async function run() {
     await page.waitForFunction(() => !document.documentElement.classList.contains('field-match-open'));
     assert.equal(await page.evaluate(() => S.week), fixture.week);
 
+    const simulatedScore = () => page.evaluate(() => {
+      const random = Math.random;
+      try {
+        Math.random = () => .41;
+        return projectedGameScores(currentUserGame());
+      } finally {
+        Math.random = random;
+      }
+    });
+    const originalProjection = await simulatedScore();
+    await page.getByRole('button', { name: 'Quarter Length · 1:45', exact: true }).tap();
+    const slider = page.getByRole('slider', { name: 'Quarter length', exact: true });
+    await slider.press('End');
+    assert.equal(await slider.getAttribute('aria-valuetext'), '5:00');
+    await slider.press('Home');
+    assert.equal(await slider.getAttribute('aria-valuetext'), '1:00');
+    for (let i = 0; i < 6; i++) await slider.press('ArrowRight');
+    assert.equal(await slider.getAttribute('aria-valuetext'), '2:30');
+    await page.getByRole('button', { name: 'Save Quarter Length', exact: true }).tap();
+    await page.getByRole('button', { name: 'Quarter Length · 2:30', exact: true }).waitFor();
+    assert.deepEqual(await simulatedScore(), originalProjection);
+
     await page.getByRole('button', { name: 'Play on the Field', exact: true }).tap();
+    await modal.getByText('Q1 · 2:30', { exact: true }).waitFor();
+    await page.evaluate(() => {
+      match.clock = 1;
+      match.endPlay('End of first quarter fixture', null);
+    });
+    await modal.getByText('Q2 · 2:30', { exact: true }).waitFor();
     await page.evaluate(() => {
       match.spot = 98;
       match.line = 100;
@@ -225,6 +254,7 @@ async function run() {
     await page.reload();
     await page.waitForFunction(() => document.querySelector('#sd-save-status').textContent.includes('Continued:'));
     assert.deepEqual(await result(), expected);
+    await page.getByRole('button', { name: 'Quarter Length · 2:30', exact: true }).waitFor();
     await page.getByText('Career & Saves', { exact: true }).tap();
     await page.getByRole('button', { name: 'Export Backup', exact: true }).tap();
     await page.waitForFunction(() => window.backup.files?.length === 1);
@@ -235,7 +265,7 @@ async function run() {
     assert.deepEqual(backup, { week: fixture.week + 1, directory: 'CACHE', shared: true });
     assert.deepEqual(outbound, []);
     assert.deepEqual(errors, []);
-    console.log('Passed automatic dropback and rushing, four-button diamond, quick and direct passes, locked touch screen, play rules, season save and reload, and native backup bridge.');
+    console.log('Passed on-field controls, quarter length and rollover, independent sim scoring, play rules, season save and reload, and native backup bridge.');
   } finally {
     await browser.close();
     server.close();

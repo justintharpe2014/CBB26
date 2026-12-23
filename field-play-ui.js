@@ -3,6 +3,41 @@ const FIELD_UNIFORMS = [
   { jersey: '#e8ecf1', pants: '#a83938', helmet: '#b74342' }
 ];
 
+function openFieldSettings() {
+  const dialog = document.getElementById('modal');
+  if (dialog.open) return;
+
+  const career = S;
+  const value = normalizeFieldQuarterLength(career.fieldQuarterLength);
+  const duration = formatFieldTime(value);
+  dialog.innerHTML = `<form class="creator">
+    <h2>On-field Settings</h2>
+    <label for="field-quarter-length">Quarter length</label>
+    <output id="field-quarter-value" for="field-quarter-length">${duration}</output>
+    <input id="field-quarter-length" type="range" min="${FIELD_QUARTER.min}" max="${FIELD_QUARTER.max}"
+      step="${FIELD_QUARTER.step}" value="${value}" aria-valuetext="${duration}" aria-describedby="field-quarter-help">
+    <p id="field-quarter-help" class="muted">Sets the clock in Play on the Field. Simulate Week uses its usual scoring model.</p>
+    <div class="row">
+      <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+      <button type="submit" class="field-submit">Save Quarter Length</button>
+    </div>
+  </form>`;
+  const slider = dialog.querySelector('#field-quarter-length');
+  const output = dialog.querySelector('output');
+  slider.addEventListener('input', () => {
+    output.value = formatFieldTime(slider.valueAsNumber);
+    slider.setAttribute('aria-valuetext', output.value);
+  });
+  dialog.querySelector('form').addEventListener('submit', event => {
+    event.preventDefault();
+    dialog.close();
+    if (S !== career) return;
+    career.fieldQuarterLength = normalizeFieldQuarterLength(slider.valueAsNumber);
+    save();
+  });
+  dialog.showModal();
+}
+
 function drawField(canvas, match, time) {
   const ctx = canvas.getContext('2d');
   const w = canvas.width;
@@ -272,7 +307,7 @@ function showFieldMatch(dialog, match, submit) {
     const distance = match.line === 100 ? 'Goal' : match.line - match.spot;
     const territory = match.spot > 50 ? 'OPP ' + (100 - match.spot) : match.spot === 50 ? '50' : 'OWN ' + match.spot;
     const quarter = match.quarter > 4 ? 'OT' : 'Q' + match.quarter;
-    const timeLeft = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    const timeLeft = formatFieldTime(seconds);
     setText(clock, final ? 'FINAL' : match.quarter > 4 ? quarter : quarter + ' · ' + timeLeft);
     const situation = ['1st', '2nd', '3rd', '4th'][match.down - 1] + ' & ' + distance + ' · ' + territory;
     setText(down, final ? '' : choosePoint ? 'Point after touchdown' : match.twoPointTry ? '2-PT TRY · ' + territory : situation);
