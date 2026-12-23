@@ -235,6 +235,7 @@ function updateProgramReputations(season) {
   for (const t of S.teams) {
     if (t.reputationYear === season.year) continue;
     const old = programReputation(t);
+    t.startingReputation ??= old;
     const games = t.wins + t.losses;
     const pct = games ? t.wins / games : 0.5;
     const power = ['SEC','Big Ten','Big 12','ACC'].includes(t.conf);
@@ -305,11 +306,13 @@ function endSeason() {
  S.seasonHistory.push({year:S.year,champion:national.name,field:field.map(t=>t.name),conferenceChampions:champions.map(t=>({conference:t.conf,team:t.name})),playoffGames,bowlGames,results:S.teams.map(t=>({team:t.name,w:t.wins,l:t.losses,cw:t.cwins,cl:t.closses}))});
  recordCoachingTreeSeason(school, S.seasonHistory.at(-1));
  updateProgramReputations(S.seasonHistory.at(-1));
+ recordDynastySeasonDetails(school, user());
  for (const t of S.teams) {
    archivePlayerStats(t, S.year);
-   t.history.push({year:S.year,w:t.wins,l:t.losses,cw:t.cwins,cl:t.closses});
+   t.history.push({year:S.year,w:t.wins,l:t.losses,cw:t.cwins,cl:t.closses,coachId:t.coach,
+     offenseScheme:c(t.oc)?.scheme,defenseScheme:c(t.dc)?.scheme});
    const incoming = recruitingClasses[t.id].rs.map(r => ({...player(r.pos,1,r.ovr), name:r.name, ovr:r.ovr, dev:r.dev, pot:r.pot,
-     home:r.home, scoutingKey:scoutingIdentity(r), origin:{stars:r.stars,rank:r.rank}}));
+     home:r.home, scoutingKey:scoutingIdentity(r), origin:{stars:r.stars,rank:r.rank,year:S.year,schoolId:t.id}}));
    const development = c(t.coach)?.skills.Developer || 0;
    t.roster = t.roster.filter(p => p.yr < 4).map(p => ({
      ...p, yr: p.yr + 1, ovr: Math.min(p.pot, p.ovr + rnd(0, 4) + development), stats: { games: 0, starts: 0 }

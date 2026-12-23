@@ -223,6 +223,7 @@ function advance(year = S.year, week = S.week, offseasonId = offseasonActionId()
   // Ignore controls rendered before the calendar advanced.
   if (year !== S.year || week !== S.week || offseasonId !== offseasonActionId()) return;
   if (S.ended) return alert('This 35-season dynasty is complete. Export your Hall of Fame career or begin a new dynasty.');
+  trackDynastyRoster(team());
 
   if (offseason) {
     if (!offseason.portalWeek) {
@@ -249,8 +250,10 @@ function advance(year = S.year, week = S.week, offseasonId = offseasonActionId()
     const school = team();
     const before = Object.fromEntries(school.roster.map(p => [p.id, p.ovr]));
     endSeason();
+    finishDynastySeasonDetails(school, user(), previousYear);
     if (!S.ended && S.year !== previousYear) {
       S.offseason = { year: S.year, schoolId: school.id, before };
+      trackDynastyRoster(school);
       tab = 'Office';
     }
   } else {
@@ -492,7 +495,7 @@ if(tab==='Program History')h=programHistoryPage(t);
 if(tab==='Recruiting')h=recruitingBoard(t);
 if(tab==='Player Stats')h=playerStatsMarkup(t);
 if(tab==='School Grades')h=schoolGradesMarkup(t);
-if(tab==='Roster')h=`<div class="row"><h2>${esc(t.name)} · ${t.roster.length} Players</h2><button onclick="openDynastyScreen('Player Stats')">Player Stats</button></div><div class="grid">${[...t.roster].sort((a,b)=>b.ovr-a.ovr).map(p=>`<div class="card row"><div class="avatar">${p.pos}</div><div style="flex:1"><b>${esc(p.name)}</b><br><small>${p.pos} · Year ${p.yr} · ${p.dev}</small><br><small>${p.origin?`${p.origin.stars}★ · Original national #${p.origin.rank}`:'Generated roster player'}</small></div><b>${p.ovr} OVR</b></div>`).join('')}</div>`;
+if(tab==='Roster')h=`<div class="row"><h2>${esc(t.name)} · ${t.roster.length} Players</h2><button onclick="openDynastyScreen('Player Stats')">Player Stats</button></div><div class="grid">${[...t.roster].sort((a,b)=>b.ovr-a.ovr).map(p=>`<div class="card row"><div class="avatar">${p.pos}</div><div style="flex:1"><b>${esc(p.name)}</b><br><small>${p.pos} · Year ${p.yr} · ${p.dev}</small><br><small>${p.origin?`${p.origin.stars}★ · Original national #${p.origin.rank}`:'Generated roster player'}</small></div><b>${p.ovr} OVR</b>${dynastyPlayerButton(p.id)}</div>`).join('')}</div>`;
 if(tab==='Staff')h=`<h2>Coaching Staff</h2><div class="grid">${['coach','oc','dc'].map(role=>{let x=c(t[role]);return `<div class="card"><h3>${role.toUpperCase()} · ${esc(x.name)}</h3><p>${x.skill} Overall · ${esc(x.scheme)}</p><p>Recruiting ${x.recruit} · Development ${x.develop} · Pipeline ${x.pipeline}</p><p>${role==='coach'?'Contract '+x.contract+' years':esc(coordinatorContractLabel(x,t))} · Career ${x.career.wins}-${x.career.losses}</p><small>${x.realName?'Real-name 2026 seed; historical record not imported':'Fictional/generated staff'}</small></div>`}).join('')}</div><p class="muted">Assign your OC/DC to recruits from individual recruiting cards. Staff hiring is driven by the offseason carousel in this build.</p>`;
 if(tab==='Skills')h=basicCoachSkillsMarkup(u);
 if(tab==='Schedule')h=`<h2>${S.year} Schedule</h2><section><table><tr><th>Week</th><th>Opponent</th><th>Result</th></tr>${S.games.filter(g=>g.a===t.id||g.b===t.id).map(g=>`<tr><td>${g.week}</td><td>${esc(S.teams[g.a===t.id?g.b:g.a].name)}</td><td>${g.played?`${g.a===t.id?g.sa:g.sb}-${g.a===t.id?g.sb:g.sa}`:'Upcoming'}</td></tr>`).join('')}</table></section><h3>National Standings</h3><section><table><tr><th>Team</th><th>Conference</th><th>Record</th></tr>${[...S.teams].sort((a,b)=>b.wins-a.wins||strength(b)-strength(a)).slice(0,40).map(x=>`<tr><td>${esc(x.name)}</td><td>${x.conf}</td><td>${x.wins}-${x.losses}</td></tr>`).join('')}</table></section>`;

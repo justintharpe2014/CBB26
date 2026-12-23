@@ -149,7 +149,8 @@ function officeMatchupMarkup(school, history) {
   const primary = user().role === 'DC' ? defenseNote : offenseNote;
   return `<p class="office-opponent"><strong>${game.stage || home ? 'vs.' : 'at'} ${rank ? '#' + rank + ' ' : ''}${esc(opponent.name)}</strong>
     <span>${opponent.wins}–${opponent.losses} · ${esc(context)}</span></p>
-    ${reunion ? `<p class="gold">Coaching Tree Matchup · Former coordinator ${esc(reunion.staff.name)}</p>` : ''}
+    ${reunion ? `<p class="gold">Coaching Tree Matchup · Former coordinator ${esc(reunion.staff.name)}
+      ${coachingTreeProgramRecord(reunion.staff, reunion.opponent) ? ' · ' + coachingTreeProgramRecord(reunion.staff, reunion.opponent) + ' at ' + esc(reunion.opponent.name) : ''}</p>` : ''}
     ${game.rivalry ? `<p class="muted">${esc(game.rivalry)}</p>` : ''}
     <div class="weekly-scout"><p>${esc(primary)}</p><button onclick="openWeeklyScouting()">Scouting Report</button></div>
     ${game.week === S.week ? `<div class="weekly-play-actions">

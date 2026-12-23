@@ -179,6 +179,7 @@ function officeRankingsPage(school) {
 }
 
 function officeDashboard(school, coach) {
+  trackDynastyRoster(school);
   const games = officeSeasonGames();
   const rankings = weeklyRankingHistory(games);
   const completed = games.filter(game => game.a === school.id || game.b === school.id)
@@ -201,6 +202,7 @@ function officeDashboard(school, coach) {
       <button onclick="sdGamePlan()">Game Plan</button>
     </div>
     ${seasonAdvanceCard(currentOffseason() || S.ended ? '' : officeMatchupMarkup(school, rankings))}
+    ${officeDynastyInbox(school, coach)}
     ${completed.length ? `<details class="card office-fold">
       <summary>Latest result · ${resultLabel(completed[0])}</summary>
       <ul>${completed.map(game => {
@@ -216,7 +218,7 @@ function officeDashboard(school, coach) {
     </details>` : ''}
     ${officeRankSummary(rankings, school, coach.role)}
     <details class="card office-fold">
-      <summary>Coach's Inbox · ${recentLoss
+      <summary>Dynasty News · ${recentLoss
         ? esc(lastLoss.name) + ' chose ' + esc(lastLoss.destination) : S.news.length + ' messages'}</summary>
       <ul>${S.news.map(message => `<li>${esc(message)}</li>`).join('')}</ul>
     </details>

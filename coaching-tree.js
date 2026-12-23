@@ -82,6 +82,12 @@ function recordCoachingTreeGame(game) {
   addNews(`Coaching Tree Matchup: ${team().name} ${ours}–${theirs} ${opponent.name}, led by former coordinator ${staff.name}.`);
 }
 
+function coachingTreeProgramRecord(staff, school) {
+  const seasons = school.history.filter(season => season.coachId === staff.id);
+  const totals = seasons.reduce((record, season) => [record[0] + season.w, record[1] + season.l], [0, 0]);
+  return seasons.length ? totals.join('–') + ' across ' + seasons.length + ' completed season' + (seasons.length === 1 ? '' : 's') : '';
+}
+
 function coachingTreeMarkup() {
   const schoolName = id => S.teams[id]?.name || 'Unknown school';
   const entries = S.coachingTree || [];
@@ -94,12 +100,15 @@ function coachingTreeMarkup() {
         : staff.teamId == null ? 'Available'
         : `${coachingTreeRole(staff.role)} at ${schoolName(staff.teamId)}`;
       const wins = entry.games.filter(game => game.ours > game.theirs).length;
+      const programs = S.teams.filter(school => school.history.some(season => season.coachId === staff.id));
       return `<div class="card">
         <h3>${esc(staff.name)}</h3>
         <p>${esc(current)} · Career ${record.wins}–${record.losses} · ${record.titles} national titles</p>
         <p>${entry.assignments.map(item =>
           esc(`${coachingTreeRole(item.role)} at ${schoolName(item.schoolId)} from ${item.year}`)
         ).join(' · ')}</p>
+        ${programs.length ? `<details><summary>Head coaching stops</summary>${programs.map(school => `<p>
+          <button onclick="selectProgramHistorySchool(${school.id})">${esc(school.name)}</button> · ${coachingTreeProgramRecord(staff, school)}</p>`).join('')}</details>` : ''}
         <details>
           <summary>Seasons together and career moves</summary>
           ${entry.seasons.map(season => `<p>${season.year} · ${esc(schoolName(season.schoolId))} ·
