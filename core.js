@@ -20,14 +20,59 @@ function setCoachRole(staff, role) {
 }
 
 function coach(name,role,teamId,realName=false){return{id:id(),name,role,teamId,realName,legacyHeadSeasons:0,age:rnd(35,65),skill:rnd(48,90),recruit:rnd(45,90),develop:rnd(45,90),scheme:one(coordinatorSchemes(role) || HEAD_COACH_SCHEMES),pipeline:one(states),xp:0,level:1,points:2,skills:{Recruiter:0,Developer:0,Tactician:0,CEO:0},career:{wins:0,losses:0,conferenceWins:0,conferenceTitles:0,bowlWins:0,playoffWins:0,titles:0,top5:0,no1:0,fiveStars:0},history:[],contract:rnd(2,5),assigned:[],retired:false}}
-function create(){let coaches=[],teams=[];for(let [conf,list] of Object.entries(groups))for(let name of list.split(',')){let i=teams.length,prestige=['Alabama','Georgia','Ohio State','Texas','Notre Dame','Michigan','Oregon'].includes(name)?5:['SEC','Big Ten','Big 12','ACC'].includes(conf)?4:conf==='Independent'?3:2;let hc=coach(real[name]||nm(),'HC',i,!!real[name]),oc=coach(nm(),'OC',i),dc=coach(nm(),'DC',i);coaches.push(hc,oc,dc);teams.push({id:i,name,conf,prestige,coach:hc.id,oc:oc.id,dc:dc.id,roster:Array.from({length:85},(_,j)=>player(positions[j%positions.length],rnd(1,4),51+prestige*5)),wins:0,losses:0,cwins:0,closses:0,history:[],rank:0,nil:prestige*300,offers:[],classHistory:[]})}let user=coach('Your Coach','HC',teams.find(t=>t.name==='Arkansas State').id);coaches.push(user);teams[user.teamId].coach=user.id;let s={version:5,year:2026,week:1,teams,coaches,user:user.id,recruits:[],games:[],news:['Welcome to Saturday Dynasty. All high school prospects are graduating seniors.'],results:[],champions:[],hours:600,settings:{nil:'balanced',recruiting:'assisted'},jobs:[],playoff:[],seasonHistory:[]};makeRecruits(s);schedule(s);return s}
-function makeRecruits(s){s.recruits=Array.from({length:3500},(_,i)=>{let stars=i<32?5:i<350?4:i<1900?3:2,p=player(one(positions),0,stars*11+25);return{...p,stars,rank:i+1,home:one(states),target:false,offer:false,committed:null,scout:0,interest:{},hours:{},assigned:null,visit:false,nil:rnd(0,stars*65),priority:2,promises:[],signed:false}})}
+function addSchool(state, name, conf, prestige, rosterBase = 51) {
+  const i = state.teams.length;
+  const hc = coach(real[name] || nm(), 'HC', i, !!real[name]);
+  const oc = coach(nm(), 'OC', i), dc = coach(nm(), 'DC', i);
+  state.coaches.push(hc, oc, dc);
+  const school = {
+    id: i, name, conf, prestige, coach: hc.id, oc: oc.id, dc: dc.id,
+    roster: Array.from({ length: 85 }, (_, j) => player(positions[j % positions.length], rnd(1, 4), rosterBase + prestige * 5)),
+    wins: 0, losses: 0, cwins: 0, closses: 0, history: [], rank: 0, nil: prestige * 300,
+    offers: [], classHistory: []
+  };
+  state.teams.push(school);
+  return school;
+}
+function create() {
+  const s = { version: 5, year: 2026, week: 1, teams: [], coaches: [], recruits: [], games: [],
+    news: ['Welcome to Saturday Dynasty. All high school prospects are graduating seniors.'],
+    results: [], champions: [], hours: 600, settings: { nil: 'balanced', recruiting: 'assisted' },
+    jobs: [], playoff: [], seasonHistory: [] };
+  for (const [conf, list] of Object.entries(groups)) {
+    for (const name of list.split(',')) addSchool(s, name, conf, startingPrestige(name, conf));
+  }
+  addFcsPrograms(s);
+  const school = s.teams.find(t => t.name === 'Arkansas State');
+  const staff = coach('Your Coach', 'HC', school.id);
+  s.coaches.push(staff);
+  s.user = staff.id;
+  school.coach = staff.id;
+  makeRecruits(s);
+  schedule(s);
+  return s;
+}
+function startingPrestige(name, conf) {
+  if (['Alabama', 'Georgia', 'Ohio State', 'Texas', 'Notre Dame', 'Michigan', 'Oregon'].includes(name)) return 5;
+  if (conferenceLevel(conf) >= 2) return 4;
+  return conf === 'Independent' ? 3 : 2;
+}
+function makeProspect(pos, stars, rank, home) {
+  const p = player(pos, 0, stars * 11 + 25);
+  return { ...p, stars, rank, home: home ?? one(states), target: false, offer: false, committed: null,
+    scout: 0, interest: {}, hours: {}, assigned: null, visit: false, nil: rnd(0, stars * 65), priority: 2,
+    promises: [], signed: false };
+}
+function makeRecruits(s) {
+  s.recruits = Array.from({ length: 3500 }, (_, i) =>
+    makeProspect(one(positions), i < 32 ? 5 : i < 350 ? 4 : i < 1900 ? 3 : 2, i + 1));
+}
 function schedule(s){s.games=[];for(let w=1;w<=12;w++){let paired=new Set;for(let t of s.teams){if(paired.has(t.id))continue;let candidates=s.teams.filter(x=>x.id!==t.id&&!paired.has(x.id));let same=candidates.filter(x=>x.conf===t.conf);let opponent=one(same.length&&w<=8?same:candidates);if(!opponent)continue;paired.add(t.id);paired.add(opponent.id);s.games.push({week:w,a:t.id,b:opponent.id,played:false,conference:t.conf===opponent.conf})}}}
 function user(){return S.coaches.find(c=>c.id===S.user)}
 function team(){return S.teams[user().teamId]}
 function c(id){return S.coaches.find(x=>x.id===id)}
 
-function strength(t){let r=[...t.roster].sort((a,b)=>b.ovr-a.ovr).slice(0,45),co=c(t.coach);return r.reduce((a,p)=>a+p.ovr,0)/r.length+t.prestige*1.5+(co?.skill||65)/10+(c(t.oc)?.skill||60)/20+(c(t.dc)?.skill||60)/20+(co?.skills.Tactician||0)*1.5}
+function strength(t){let r=[...t.roster].sort((a,b)=>b.ovr-a.ovr).slice(0,45),co=c(t.coach);return r.reduce((a,p)=>a+p.ovr,0)/r.length+t.prestige*1.5+coachingOverall(co)/10+coachingOverall(c(t.oc))/20+coachingOverall(c(t.dc))/20+(co?.skills.Tactician||0)*1.5}
 // Stable prospect-specific eligibility, shared by human and AI schools.
 function recruitEligible(r,t){
   if(r.committed===t.id)return true;
@@ -37,13 +82,13 @@ function recruitEligible(r,t){
   let hash=0;
   for(let i=0;i<key.length;i++)hash=(Math.imul(hash,31)+key.charCodeAt(i))>>>0;
   const roll=hash%1000;
-  const local=r.home==='AR'&&t.name.includes('Arkansas');
+  const local = r.home === (t.homeState || (t.name.includes('Arkansas') ? 'AR' : null));
   if(r.stars===5)return rep>=80|| (rep>=60&&roll<45)||roll<(local?12:3);
   return rep>=60||(rep>=40&&roll<180)||roll<(local?100:25);
 }
 function influence(recruit, school) {
   if (!recruitEligible(recruit, school)) return -Infinity;
-  const localInterest = recruit.home === 'AR' && school.name.includes('Arkansas') ? 15 : 0;
+  const localInterest = recruit.home === (school.homeState || (school.name.includes('Arkansas') ? 'AR' : null)) ? 15 : 0;
   return recruit.interest[school.id] ?? (recruit.interest[school.id] = Math.max(0,
     rnd(0, 20) + school.prestige * 5 + localInterest + schoolPitchBonus(recruit, school)));
 }
@@ -190,6 +235,7 @@ function recruitingLeader(r, school, counts, weekly) {
 
 function recruitWeek() {
   const school = team();
+  runRecruitingDelegation(school);
   const counts = recruitingClassCounts();
   const weekly = {
     skill: user().skills.Recruiter || 0,
@@ -208,6 +254,7 @@ function recruitWeek() {
       recordRecruitingLoss(r, school);
     }
   }
+  finishRecruitingDelegation(school);
 }
 function currentOffseason() {
   return S.offseason?.year === S.year ? S.offseason : undefined;
@@ -458,7 +505,9 @@ function recruitingBoard(school) {
   if (recruitingPosition && !sdCanRecruitProspect({ pos: recruitingPosition })) recruitingPosition = '';
   return `
     <div class="row office-heading"><h2>Recruiting Center · Graduating Seniors</h2>
-      <button onclick="openDynastyScreen('School Grades')">School Grades</button></div>
+      <div class="row"><button onclick="openDynastyScreen('School Grades')">School Grades</button>
+      <button onclick="openRecruitingDelegation()">Delegation${recruitingDelegationPlan(school)?.enabled ? ' · On' : ''}</button>
+      ${recruitingActionsOpen() ? '<button onclick="openCreateRecruit()">Create Recruit</button>' : ''}</div></div>
     ${recruitingLossesMarkup()}
     <div class="grid">
       ${box('Weekly Hours', S.hours)}
@@ -496,12 +545,12 @@ if(tab==='Recruiting')h=recruitingBoard(t);
 if(tab==='Player Stats')h=playerStatsMarkup(t);
 if(tab==='School Grades')h=schoolGradesMarkup(t);
 if(tab==='Roster')h=`<div class="row"><h2>${esc(t.name)} · ${t.roster.length} Players</h2><button onclick="openDynastyScreen('Player Stats')">Player Stats</button></div><div class="grid">${[...t.roster].sort((a,b)=>b.ovr-a.ovr).map(p=>`<div class="card row"><div class="avatar">${p.pos}</div><div style="flex:1"><b>${esc(p.name)}</b><br><small>${p.pos} · Year ${p.yr} · ${p.dev}</small><br><small>${p.origin?`${p.origin.stars}★ · Original national #${p.origin.rank}`:'Generated roster player'}</small></div><b>${p.ovr} OVR</b>${dynastyPlayerButton(p.id)}</div>`).join('')}</div>`;
-if(tab==='Staff')h=`<h2>Coaching Staff</h2><div class="grid">${['coach','oc','dc'].map(role=>{let x=c(t[role]);return `<div class="card"><h3>${role.toUpperCase()} · ${esc(x.name)}</h3><p>${x.skill} Overall · ${esc(x.scheme)}</p><p>Recruiting ${x.recruit} · Development ${x.develop} · Pipeline ${x.pipeline}</p><p>${role==='coach'?'Contract '+x.contract+' years':esc(coordinatorContractLabel(x,t))} · Career ${x.career.wins}-${x.career.losses}</p><small>${x.realName?'Real-name 2026 seed; historical record not imported':'Fictional/generated staff'}</small></div>`}).join('')}</div><p class="muted">Assign your OC/DC to recruits from individual recruiting cards. Staff hiring is driven by the offseason carousel in this build.</p>`;
+if(tab==='Staff')h=`<h2>Coaching Staff</h2><p>${esc(coordinatorEra().name)} · ${esc(coordinatorEra().favored.join(", "))} have an era advantage.</p><div class="grid">${['coach','oc','dc'].map(role=>{let x=c(t[role]);return `<div class="card"><h3>${role.toUpperCase()} · ${esc(x.name)}</h3><p>${coachingOverall(x)} Overall · ${esc(x.scheme)}</p>${role === "coach" ? "" : `<p>${esc(coordinatorEraSummary(x))}</p>`}<p>Recruiting ${x.recruit} · Development ${x.develop} · Pipeline ${x.pipeline}</p><p>${role==='coach'?'Contract '+x.contract+' years':esc(coordinatorContractLabel(x,t))} · Career ${x.career.wins}-${x.career.losses}</p><small>${x.realName?'Real-name 2026 seed; historical record not imported':'Fictional/generated staff'}</small></div>`}).join('')}</div><p class="muted">Assign your OC/DC to recruits from individual recruiting cards. Staff hiring is driven by the offseason carousel in this build.</p>`;
 if(tab==='Skills')h=basicCoachSkillsMarkup(u);
 if(tab==='Schedule')h=`<h2>${S.year} Schedule</h2><section><table><tr><th>Week</th><th>Opponent</th><th>Result</th></tr>${S.games.filter(g=>g.a===t.id||g.b===t.id).map(g=>`<tr><td>${g.week}</td><td>${esc(S.teams[g.a===t.id?g.b:g.a].name)}</td><td>${g.played?`${g.a===t.id?g.sa:g.sb}-${g.a===t.id?g.sb:g.sa}`:'Upcoming'}</td></tr>`).join('')}</table></section><h3>National Standings</h3><section><table><tr><th>Team</th><th>Conference</th><th>Record</th></tr>${[...S.teams].sort((a,b)=>b.wins-a.wins||strength(b)-strength(a)).slice(0,40).map(x=>`<tr><td>${esc(x.name)}</td><td>${x.conf}</td><td>${x.wins}-${x.losses}</td></tr>`).join('')}</table></section>`;
-if(tab==='Schools')h=`<h2>FBS Programs (${S.teams.length})</h2><section><table><tr><th>School</th><th>Conference</th><th>Head Coach</th><th>Roster</th></tr>${S.teams.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.conf}</td><td>${esc(c(x.coach)?.name)}</td><td>${x.roster.length}</td></tr>`).join('')}</table></section>`;
+if(tab==='Schools')h=`<h2>College Football Programs (${S.teams.length})</h2>${conferenceRealignmentMarkup(t)}<section><table><tr><th>School</th><th>Conference</th><th>Head Coach</th><th>Roster</th></tr>${S.teams.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.conf}</td><td>${esc(c(x.coach)?.name)}</td><td>${x.roster.length}</td></tr>`).join('')}</table></section>`;
 if(tab==='Hall of Fame')h=hallOfFameMarkup();
-if(tab==='Carousel')h=`<h2>Coaching Carousel</h2><p class="muted">Job offers are generated during offseason progression.</p>${S.jobs.map(i=>`<div class="card row"><b>${S.teams[i].name}</b><button onclick="acceptJob(${i})">Accept Head Coach Job</button></div>`).join('')||'<div class="card">No active job offers.</div>'}`;
+if(tab==='Carousel')h=`<h2>Coaching Carousel</h2><p class="muted">Job offers are generated during offseason progression.</p>${S.jobs.map(i=>`<div class="card row"><b>${esc(S.teams[i].name)}</b><button onclick="acceptJob(${i})">Accept Head Coach Job</button></div>`).join('')||'<div class="card">No active job offers.</div>'}`;
 if(tab==='Coaching Tree')h=coachingTreeMarkup();
 if(tab==='History')h=`<h2>Career History</h2>${legacyHistoryMarkup()}<div class="grid">${Object.entries(u.career).map(([k,v])=>box(k.replace(/([A-Z])/g,' $1'),v)).join('')}</div><h3>National Champions</h3>${S.champions.map(x=>`<div class="card">${x.year} · ${esc(x.name)}</div>`).join('')||'None yet'}<h3>Season Records</h3>${t.history.map(x=>`<div class="card">${x.year}: ${x.w}-${x.l}</div>`).join('')}`;
 document.getElementById('main').innerHTML=h}

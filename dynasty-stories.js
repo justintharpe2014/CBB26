@@ -187,6 +187,12 @@ function openDynastySeasonRecap(schoolId, year) {
 
 function officeDynastyInbox(school, coach) {
   const items = [];
+  const realignment = (S.conferenceMoves || []).find(move => move.year === S.year && move.schoolId === school.id);
+  if (realignment && S.week <= 2) items.push([conferenceMoveMessage(realignment), 'Schools']);
+  const delegation = recruitingDelegationPlan(school)?.last;
+  const staffAlert = delegation?.year === S.year && delegation.week === S.week - 1 &&
+    delegation.entries.find(entry => entry.review);
+  if (staffAlert) items.push([staffAlert.message, 'Recruiting Delegation']);
   const canManage = p => sdCanRecruitProspect(p);
   const injured = school.roster.filter(p => p.injury && canManage(p)).sort((a, b) => b.ovr - a.ovr)[0];
   if (injured) items.push([`${injured.name} is injured. Check the ${injured.pos} depth chart.`, 'Depth Chart']);
@@ -222,6 +228,7 @@ function officeDynastyInbox(school, coach) {
     ${items.slice(0, 3).map(([message, action, id]) => {
       const click = action === 'Recruit' ? 'showRecruit(this.dataset.value)'
         : action === 'Season Recap' ? 'openDynastySeasonRecap(team().id, Number(this.dataset.value))'
+        : action === 'Recruiting Delegation' ? 'openRecruitingDelegation()'
         : action === 'Scouting Report' ? 'openWeeklyScouting()' : 'openDynastyScreen(this.dataset.value)';
       return `<div class="row"><p>${esc(message)}</p>
         <button data-value="${esc(String(id ?? action))}" onclick="${click}">${action === 'Recruit' ? 'Open Prospect' : action === 'Scouting Report' ? 'Review Matchup' : esc(action)}</button></div>`;
@@ -251,8 +258,11 @@ function leagueDynastyNotebook(school) {
   const featuredRivals = movements.filter(entry => rivals.has(entry.program.id))
     .sort((a, b) => Math.abs(b.change) - Math.abs(a.change)).slice(0, 3);
   const departures = coaches.slice(0, 6);
-  if (!movements.length && !departures.length) return '';
+  const conferenceMoves = (S.conferenceMoves || []).filter(move => move.year === S.year);
+  if (!movements.length && !departures.length && !conferenceMoves.length) return '';
   return `<details class="card office-fold"><summary>League Notebook</summary>
+    ${conferenceMoves.length ? `<h3>Conference Realignment</h3><ul>${conferenceMoves.map(move =>
+      `<li>${esc(conferenceMoveMessage(move))}</li>`).join('')}</ul>` : ''}
     ${featuredRivals.length ? `<h3>Rivals</h3><ul>${featuredRivals.map(movementRow).join('')}</ul>` : ''}
     ${risers.length ? `<h3>Programs on the Rise</h3><ul>${risers.map(movementRow).join('')}</ul>` : ''}
     ${fallers.length ? `<h3>Programs Losing Ground</h3><ul>${fallers.map(movementRow).join('')}</ul>` : ''}

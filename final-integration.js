@@ -346,7 +346,7 @@ endSeason=function(){
   ))return;
 
   for(let t of S.teams){
-    sdOffseasonDevelopment(t,old[t.id],year);
+    if (old[t.id]) sdOffseasonDevelopment(t,old[t.id],year);
 
     let record=t.history.find(
       h=>h.year===year
@@ -358,13 +358,13 @@ endSeason=function(){
   }
 
   for(let x of S.coaches){
-    if(x.retired||x.teamId==null)continue;
+    if(x.retired||x.teamId==null||!old[x.teamId])continue;
 
     sdCheckGoals(x);
 
     if(x.role!=='HC'){
       x.simSeasons=(x.simSeasons||0)+1;
-      x.age=(x.age||40)+1;
+      if (x.lastCoordinatorProgress?.year !== year) x.age=(x.age||40)+1;
 
       if(x.simSeasons>=35){
         x.retired=true;

@@ -197,7 +197,7 @@ async function run() {
     await reload();
     before = await snapshot();
     assert.equal(before.state.stage, 'conference');
-    assert.equal(before.state.fixtures.length, 10);
+    assert.equal(before.state.fixtures.filter(game => game.phase === 'conference').length, 10);
     assert.deepEqual(before.units, regularUnits);
 
     await sim('Sim Week · Conference Championships');
@@ -209,7 +209,7 @@ async function run() {
     assert.ok(!['C', 'OG', 'OT', 'K', 'P'].includes(heisman[0].pos) && heisman[0].line);
     assert.equal(new Set(current.state.field).size, 12);
     assert.deepEqual(await page.evaluate(() => {
-      const ranking = [...S.teams].sort((a, b) => b.wins - a.wins || expected(b) - expected(a));
+      const ranking = S.teams.filter(school => !isFcsSchool(school)).sort((a, b) => b.wins - a.wins || expected(b) - expected(a));
       const champs = new Set(S.postseason.filter(g => g.year === S.year && g.phase === 'conference').map(g => g.winner));
       const auto = ranking.filter(t => champs.has(t.id)).slice(0, 5);
       const field = new Set(auto);

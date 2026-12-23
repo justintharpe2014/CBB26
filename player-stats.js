@@ -285,7 +285,7 @@ function heismanStatLine(pos, stats) {
 function heismanBallot(final = false) {
   const champions = new Set(S.postseason.filter(game => game.year === S.year && game.phase === 'conference').map(game => game.winner));
   const candidates = [];
-  for (const school of S.teams) {
+  for (const school of S.teams.filter(school => !isFcsSchool(school))) {
     const games = school.playerStatVotingGames || 0;
     if (school.playerStatYear !== S.year || !games || (final && games < 6)) continue;
     const winningPct = school.wins / Math.max(1, school.wins + school.losses);

@@ -39,15 +39,17 @@ function weeklyRankingHistory(games = officeSeasonGames()) {
         return { ...row, pct: row.wins / count, ppg: row.pf / count, papg: row.pa / count };
       });
     const byName = (a, b) => a.school.name.localeCompare(b.school.name);
-    const poll = eligible.slice().sort((a, b) => b.pct - a.pct || b.wins - a.wins ||
-      (b.ppg - b.papg) - (a.ppg - a.papg) || byName(a, b)).slice(0, 25);
+    const byPoll = (a, b) => b.pct - a.pct || b.wins - a.wins ||
+      (b.ppg - b.papg) - (a.ppg - a.papg) || byName(a, b);
+    const poll = eligible.filter(row => !isFcsSchool(row.school)).sort(byPoll).slice(0, 25);
+    const fcsPoll = eligible.filter(row => isFcsSchool(row.school)).sort(byPoll).slice(0, 25);
     const offense = eligible.slice().sort((a, b) => b.ppg - a.ppg || byName(a, b));
     const defense = eligible.slice().sort((a, b) => a.papg - b.papg || byName(a, b));
     const ranks = new Map(eligible.map(row => [row.school.id, { ...row }]));
-    for (const [metric, rows] of Object.entries({ poll, offense, defense })) {
-      rows.forEach((row, i) => { ranks.get(row.school.id)[metric] = i + 1; });
+    for (const [metric, rows] of Object.entries({ poll: [...poll, ...fcsPoll], offense, defense })) {
+      rows.forEach((row, i) => { ranks.get(row.school.id)[metric] = i + 1 - (metric === 'poll' && isFcsSchool(row.school) ? poll.length : 0); });
     }
-    return { week, ranks, poll, offense, defense };
+    return { week, ranks, poll, fcsPoll, offense, defense };
   });
 }
 
@@ -85,7 +87,7 @@ function officeRankSummary(history, school, role) {
         : '';
       const movement = rankMovement(current, previous, metric);
       return `<button class="office-rank-row" onclick="showOfficeRankings('${metric}')">
-        <span>${OFFICE_RANKINGS[metric]}<small>${stat}</small></span>
+        <span>${metric === "poll" && isFcsSchool(school) ? "FCS Top 25" : OFFICE_RANKINGS[metric]}<small>${stat}</small></span>
         <span><strong>${rank}</strong><small>${movement}</small></span>
       </button>`;
     }).join('')}
@@ -119,6 +121,8 @@ function officeRankingsPage(school) {
   const metric = officeRankingView;
   const own = current?.ranks.get(school.id);
   const change = rankMovement(own, previous?.ranks.get(school.id), metric);
+  const fcsPoll = metric === 'poll' && isFcsSchool(school);
+  const rankingLabel = fcsPoll ? 'FCS Top 25' : OFFICE_RANKINGS[metric];
   const formatStat = row => metric === 'poll' ? row.wins + '–' + row.losses
     : (metric === 'offense' ? row.ppg : row.papg).toFixed(1);
   const ownStatLabel = metric === 'poll' ? ''
@@ -139,7 +143,7 @@ function officeRankingsPage(school) {
           <h3>${esc(school.name)} · Week ${current.week}</h3>
           <label>View <select onchange="showOfficeRankings(this.value)">
             ${Object.entries(OFFICE_RANKINGS).map(([id, label]) =>
-              `<option value="${id}" ${id === metric ? 'selected' : ''}>${label}</option>`).join('')}
+              `<option value="${id}" ${id === metric ? 'selected' : ''}>${id === 'poll' && isFcsSchool(school) ? 'FCS Top 25' : label}</option>`).join('')}
           </select></label>
         </div>
         ${own ? `<p><strong>${own[metric] ? '#' + own[metric] : 'Unranked'}</strong>
@@ -160,14 +164,14 @@ function officeRankingsPage(school) {
         </details>` : ''}
       </section>
       <details class="card ranking-disclosure">
-        <summary>Full national rankings · ${OFFICE_RANKINGS[metric]}</summary>
+        <summary>Full national rankings · ${rankingLabel}</summary>
         <label>Find a school <input type="search" oninput="filterNationalRankings(this.value)"></label>
         ${metric === 'poll' ? '<p class="muted">Teams are ranked by win percentage, then wins and scoring margin per game.</p>' : ''}
         <p id="national-ranking-empty" hidden>No schools match your search.</p>
         <div class="ranking-history-wrap">
           <table aria-label="National rankings">
             <thead><tr><th>Rank</th><th>School</th><th>${metric === 'poll' ? 'Record' : 'Points / game'}</th><th>Change</th></tr></thead>
-            <tbody id="national-ranking-rows">${current[metric].map((row, i) => `
+            <tbody id="national-ranking-rows">${(fcsPoll ? current.fcsPoll : current[metric]).map((row, i) => `
               <tr data-school="${esc(row.school.name)}" ${row.school.id === school.id ? 'class="office-own-row"' : ''}>
                 <td>${i + 1}</td><td>${esc(row.school.name)}</td><td>${formatStat(row)}</td>
                 <td>${rankMovement(current.ranks.get(row.school.id), previous?.ranks.get(row.school.id), metric) || '—'}</td>
@@ -198,7 +202,7 @@ function officeDashboard(school, coach) {
 
   return `<div class="office-dash">
     <div class="row office-heading">
-      <div><h2>${esc(school.name)} Office</h2><small>${esc(coach.name)} · ${esc(role)} · ${school.wins}–${school.losses}</small></div>
+      <div><h2>${esc(school.name)} Office</h2><small>${esc(coach.name)} · ${esc(role)} · ${esc(school.conf)} · ${school.wins}–${school.losses}</small></div>
       <button onclick="sdGamePlan()">Game Plan</button>
     </div>
     ${seasonAdvanceCard(currentOffseason() || S.ended ? '' : officeMatchupMarkup(school, rankings))}
