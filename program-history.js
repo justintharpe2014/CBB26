@@ -47,13 +47,13 @@ function programHistoryRows(school) {
     }
 
     return {
-      year, record: records.get(year), recruiting: classes.get(year),
+      year, schoolId: school.id, record: records.get(year), recruiting: classes.get(year),
       reputation: reputation.get(year), previous: reputation.get(year - 1), postseason
     };
   });
 }
 
-function programSeasonMarkup({ year, record, recruiting, reputation, previous, postseason }) {
+function programSeasonMarkup({ year, schoolId, record, recruiting, reputation, previous, postseason }, recaps = true) {
   const change = Number.isFinite(reputation?.rating) && Number.isFinite(previous?.rating)
     ? Math.round((reputation.rating - previous.rating) * 10) / 10 : null;
   const movement = change === null || change === 0 ? '' : ` · ${change > 0 ? '+' : ''}${change.toFixed(1)}`;
@@ -74,6 +74,7 @@ function programSeasonMarkup({ year, record, recruiting, reputation, previous, p
       <div><dt>Recruiting class</dt><dd>${recruiting ? `#${recruiting.rank} · ${recruiting.count} signees` : '—'}</dd></div>
       <div><dt>Prestige &amp; reputation</dt><dd>${[prestige, rating].filter(Boolean).join(' · ') || '—'}</dd></div>
     </dl>
+    ${record && recaps ? `<button onclick="openDynastySeasonRecap(${schoolId}, ${year})">Season Recap</button>` : ''}
   </article>`;
 }
 
@@ -91,6 +92,7 @@ function programHistoryPage(currentSchool) {
       </select></label>
     </div>
     <p>${esc(school.name)} · ${esc(school.conf)} · ${school.prestige}★ · ${programReputation(school).toFixed(1)}/100 reputation</p>
+    ${leagueDynastyNotebook(currentSchool)}
     ${rows.length ? `<div class="grid">${rows.slice(0, 5).map(programSeasonMarkup).join('')}</div>`
       : '<p>Completed seasons will appear here after the first offseason begins.</p>'}
     ${rows.length > 5 ? `<details class="card office-fold">

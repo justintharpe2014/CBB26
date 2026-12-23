@@ -26,6 +26,7 @@
 
   const PRIMARY = "primary";
   const BACKUP = "backup";
+  const NAMED_SLOTS = ["named-1", "named-2", "named-3"];
 
   let database = null;
   let saving = Promise.resolve();
@@ -132,7 +133,7 @@
     });
   }
 
-  function writeCareer(snapshot) {
+  function writeCareer(snapshot, preserveBackup = false) {
     return new Promise((resolve, reject) => {
       const tx = database.transaction(
         STORE,
@@ -152,7 +153,7 @@
       request.onsuccess = function () {
         const previous = request.result;
 
-        if (previous) {
+        if (previous && !preserveBackup) {
           store.put({
             ...previous,
             slot: BACKUP
@@ -194,6 +195,32 @@
         );
       };
     });
+  }
+
+  function writeNamedCareer(slot, label, snapshot, expectedTime) {
+    return new Promise((resolve, reject) => {
+      const tx = database.transaction(STORE, "readwrite");
+      const store = tx.objectStore(STORE);
+      const request = store.get(slot);
+      request.onsuccess = () => {
+        if ((request.result?.savedAt ?? null) !== expectedTime) {
+          reject(new Error("This slot changed. Reopen Save Slots and try again."));
+          tx.abort();
+          return;
+        }
+        store.put({ ...snapshot, slot, label, savedAt: Date.now() });
+      };
+      tx.oncomplete = resolve;
+      tx.onerror = tx.onabort = () => reject(tx.error || new Error("Could not save this slot."));
+    });
+  }
+
+  function decodeCareer(record) {
+    const value = JSON.parse(record?.data || "null");
+    if (!validCareer(value) || ![4, 5].includes(value.version)) {
+      throw new Error("This save could not be read. Try the previous autosave or a named slot.");
+    }
+    return value;
   }
 
   function validCareer(value) {
@@ -524,78 +551,75 @@
 
     try {
       await saving.catch(() => {});
-
-      const primary = await readSlot(PRIMARY);
-      const backup = await readSlot(BACKUP);
-
-      const choices = [
-        primary
-          ? "1 — Latest: " +
-            careerDescription(primary)
-          : "1 — No latest save",
-
-        backup
-          ? "2 — Previous: " +
-            careerDescription(backup)
-          : "2 — No previous save",
-
-        "Cancel"
-      ];
-
-      const answer = prompt(
-        "LOAD CAREER\n\n" +
-        choices.join("\n") +
-        "\n\nEnter 1 or 2:",
-        "1"
-      );
-
-      if (answer === null) {
-        return;
-      }
-
-      const selected =
-        answer.trim() === "2"
-          ? backup
-          : answer.trim() === "1"
-            ? primary
-            : null;
-
-      if (!selected) {
-        alert(
-          "That save slot is unavailable."
-        );
-        return;
-      }
-
-      const parsed = JSON.parse(
-        selected.data
-      );
-
-      const prepared = prepareCareer(parsed);
-
-      if (
-        !confirm(
-          "Load this career?\n\n" +
-          careerDescription(selected) +
-          "\n\nUnsaved changes in your " +
-          "current session will be lost."
-        )
-      ) {
-        return;
-      }
-
-      activateCareer(prepared);
-
-      status(
-        "Loaded: " +
-        careerDescription(selected)
-      );
-
-      /*
-       * Loading does not immediately save.
-       * This protects the recovery slots.
-       */
-
+      const slots = [PRIMARY, BACKUP, ...NAMED_SLOTS];
+      const records = new Map(await Promise.all(slots.map(async slot => [slot, await readSlot(slot)])));
+      const dialog = document.getElementById("modal");
+      if (dialog.open) return;
+      const card = (slot, label) => {
+        const record = records.get(slot);
+        const named = NAMED_SLOTS.includes(slot);
+        return `<div class="card">
+          <h3>${esc(named && record?.label ? record.label : label)}</h3>
+          <p class="muted">${record ? esc(careerDescription(record)) : "Empty slot"}</p>
+          ${named && loadedCareer ? `<label>Slot name <input id="label-${slot}" maxlength="40" value="${esc(record?.label || "")}" placeholder="${label}"></label>` : ""}
+          <div class="row">
+            ${record ? `<button type="button" data-load-slot="${slot}">Load ${label}</button>` : ""}
+            ${named && loadedCareer ? `<button type="button" data-save-slot="${slot}">Save to ${label}</button>` : ""}
+          </div></div>`;
+      };
+      dialog.innerHTML = `<div class="creator">
+        <div class="row"><h2>Save Slots &amp; Recovery</h2><button onclick="this.closest('dialog').close()">Close</button></div>
+        <p role="status" id="save-slot-message"></p>
+        <h3>Autosaves</h3>${card(PRIMARY, "Latest Autosave")}${card(BACKUP, "Previous Autosave")}
+        <h3>Named Saves</h3><p class="muted">Save a checkpoint to return to later.</p>
+        ${NAMED_SLOTS.map((slot, i) => card(slot, "Slot " + (i + 1))).join("")}
+      </div>`;
+      const panel = dialog.firstElementChild;
+      const message = panel.querySelector("#save-slot-message");
+      let busy = false;
+      panel.addEventListener("click", async event => {
+        const button = event.target.closest("button");
+        const load = button?.dataset.loadSlot;
+        const slot = load || button?.dataset.saveSlot;
+        if (!slot || busy) return;
+        const previous = records.get(slot);
+        if (load && !confirm(`Load this career?\n\n${careerDescription(previous)}\n\nReplace the current session?`)) return;
+        if (!load && previous && !confirm(`Replace the saved career in “${previous.label}”?`)) return;
+        busy = true;
+        for (const control of panel.querySelectorAll("button, input")) control.disabled = true;
+        try {
+          await saving.catch(() => {});
+          if (load) {
+            const latest = await readSlot(slot);
+            if (!latest || latest.savedAt !== previous.savedAt) throw new Error("This slot changed. Reopen Save Slots and try again.");
+            const prepared = prepareCareer(decodeCareer(latest));
+            if (slot !== PRIMARY) {
+              await writeCareer({ ...latest, data: JSON.stringify(prepared) }, slot === BACKUP || !loadedCareer);
+            }
+            dialog.close();
+            activateCareer(prepared);
+            status("Loaded: " + careerDescription(latest));
+          } else {
+            const name = panel.querySelector("#label-" + slot).value.trim() || "Slot " + (NAMED_SLOTS.indexOf(slot) + 1);
+            const snapshot = currentSnapshot();
+            saving = writeNamedCareer(slot, name, snapshot, previous?.savedAt ?? null);
+            await saving;
+            const stored = await readSlot(slot);
+            records.set(slot, stored);
+            // Refresh that card so its load action and save date are current.
+            const wrapper = document.createElement("div");
+            wrapper.innerHTML = card(slot, "Slot " + (NAMED_SLOTS.indexOf(slot) + 1));
+            button.closest(".card").replaceWith(wrapper.firstElementChild);
+            message.textContent = "Saved “" + name + "”.";
+          }
+        } catch (error) {
+          message.textContent = error.message;
+        } finally {
+          busy = false;
+          for (const control of panel.querySelectorAll("button, input")) control.disabled = false;
+        }
+      });
+      dialog.showModal();
     } catch (error) {
       reportError(error);
     }
@@ -708,7 +732,7 @@
         schoolName:
           school?.name || "Unknown",
         data: JSON.stringify(prepared)
-      });
+      }, !loadedCareer);
 
       activateCareer(prepared);
 
@@ -817,11 +841,7 @@
          * dynasty automatically.
          */
 
-        const parsed = JSON.parse(
-          primary.data
-        );
-
-        activateCareer(parsed);
+        activateCareer(decodeCareer(primary));
 
         status(
           "Continued: " +
@@ -833,6 +853,10 @@
         );
 
         return;
+      }
+
+      if (await readSlot(BACKUP)) {
+        throw new Error("The latest autosave is missing. Open Save Slots to restore the previous autosave.");
       }
 
       /*
@@ -894,6 +918,7 @@
       render();
 
       await persist();
+      loadedCareer = true;
 
       status(
         "New career ready — saved"

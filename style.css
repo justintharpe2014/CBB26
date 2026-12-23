@@ -676,6 +676,17 @@ dialog::backdrop {
   margin-top: 4px;
 }
 
+.office-inbox .row {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.office-inbox p {
+  flex: 1 1 210px;
+  margin: 0;
+}
+
 .sd-needs-table td div + div {
   margin-top: 4px;
 }

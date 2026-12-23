@@ -51,7 +51,7 @@ function playerStatsMarkup(school) {
         <thead><tr><th scope="col">Player</th><th scope="col">G</th><th scope="col">GS</th>
           ${view.columns.map(([label]) => `<th scope="col">${label}</th>`).join('')}</tr></thead>
         <tbody>${(national ? rows.slice(0, 25) : rows).map(p => `<tr>
-          <th scope="row"><strong>${esc(p.name)}</strong><br><small>${esc(p.pos)}${national ? ' · ' + esc(p.school) : ''}</small></th>
+          <th scope="row">${dynastyPlayerButton(p.id, p.name)}<br><small>${esc(p.pos)}${national ? ' · ' + esc(p.school) : ''}</small></th>
           <td data-stat="G">${p.stats.games}</td><td data-stat="GS">${p.stats.starts || 0}</td>
           ${view.columns.map(([label, key]) => `<td data-stat="${label}">${(p.stats[key] || 0).toLocaleString()}</td>`).join('')}
         </tr>`).join('')}</tbody>
