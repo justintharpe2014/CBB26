@@ -1015,7 +1015,7 @@
     for (const t of S.teams) {
       const isUser = t.id === school.id;
       if (counts[t.id] >= ANNUAL_SIGNING_LIMIT ||
-          (isUser && (cfg.mode === "assisted" || availableOffers <= 0))) continue;
+          (isUser && (cfg.mode === "assisted" || availableOffers <= 0 || recruitingDelegationPlan(school)?.enabled))) continue;
 
       const needs = sdNeeds(t).sort((a, b) => b.need - a.need);
       let count = 0;
@@ -1024,7 +1024,7 @@
         if (need.need <= 0 || count >= 3) break;
 
         const options = (byPosition.get(need.pos) || [])
-          .filter(r => !isUser || !r.offer)
+          .filter(r => !isUser || !r.offer && sdCanRecruitProspect(r))
           .map(r => ({ r, value: influence(r, t) }))
           .filter(({ value }) => Number.isFinite(value))
           .sort((a, b) => b.value - a.value);

@@ -36,15 +36,6 @@ const DEFENSIVE_POS=[
 
 const SPECIAL_POS=["K","P"];
 
-const SMALL_CONFERENCES=[
-  "Sun Belt",
-  "MAC",
-  "CUSA",
-  "Conference USA",
-  "Mountain West",
-  "American"
-];
-
 const CAREER_DEFAULTS={
   runPass:50,
   tempo:"Balanced",
@@ -55,16 +46,8 @@ const CAREER_DEFAULTS={
 };
 
 function schoolEligible(t){
-  return t.prestige<=2 &&
-    SMALL_CONFERENCES.includes(t.conf);
-}
-
-function eligibleSchools(mode){
-  if(mode==="arcade"){
-    return [...S.teams];
-  }
-
-  return S.teams.filter(schoolEligible);
+  const level = conferenceLevel(t.conf);
+  return level === 0 || level === 1 && t.prestige <= 2;
 }
 
 function positionAllowed(pos,role){
@@ -213,16 +196,16 @@ function options(items,selected){
 }
 
 function setupSchoolOptions(mode){
-  return eligibleSchools(mode)
-    .sort((a,b)=>
-      a.conf.localeCompare(b.conf) ||
-      a.name.localeCompare(b.name)
-    )
-    .map(t=>
-      `<option value="${t.id}">
-        ${esc(t.name)} — ${esc(t.conf)}
-      </option>`
-    ).join("");
+  const schools = startingPrograms().filter(school => school.name !== CUSTOM_FCS_SLOT &&
+    (mode === 'arcade' || schoolEligible({ ...school, prestige: startingPrestige(school.name, school.conf) })));
+  return '<option value="create-school">Create a School · FCS</option>' +
+    schools.sort((a, b) => a.conf.localeCompare(b.conf) || a.name.localeCompare(b.name))
+      .map(school => `<option value="${esc(school.name)}">${esc(school.name)} — ${esc(school.conf)}</option>`).join('');
+}
+
+function refreshCustomSchoolFields() {
+  document.getElementById('custom-school-fields').hidden =
+    document.getElementById('careerSchool').value !== 'create-school';
 }
 
 function refreshSetup(){
@@ -267,6 +250,8 @@ function refreshSetup(){
     schoolEl.value=previousSchool;
   }
 
+  if (!previousSchool) schoolEl.value = 'Arkansas State';
+  refreshCustomSchoolFields();
   refreshScheme();
 }
 
@@ -316,7 +301,7 @@ window.sdCareerSetup=function(){
 
       <p class="muted">
         Simulation Mode begins at a smaller
-        program as an offensive or defensive
+        FBS or FCS program as an offensive or defensive
         coordinator. Arcade Mode lets you start at any
         school or role and upgrade skills for free.
       </p>
@@ -353,8 +338,16 @@ window.sdCareerSetup=function(){
 
       <label>
         Starting school
-        <select id="careerSchool"></select>
+        <select id="careerSchool" onchange="sdRefreshCustomSchoolFields()"></select>
       </label>
+
+      <fieldset id="custom-school-fields" hidden>
+        <legend>Create a School</legend>
+        <p>Your program starts at one-star prestige in the FCS Missouri Valley Conference.</p>
+        <label>School name<input id="custom-school-name" maxlength="42" placeholder="School name"></label>
+        <label>Mascot<input id="custom-school-mascot" maxlength="24" placeholder="Optional mascot"></label>
+        <label>Home state<select id="custom-school-state">${options(US_STATE_CODES, 'AR')}</select></label>
+      </fieldset>
 
       <label>
         <span id="careerSchemeLabel">
@@ -381,6 +374,7 @@ window.sdCareerSetup=function(){
 };
 
 window.sdRefreshCareerSetup=refreshSetup;
+window.sdRefreshCustomSchoolFields=refreshCustomSchoolFields;
 window.sdRefreshCareerScheme=refreshScheme;
 
 window.sdCreateCareer=function(){
@@ -396,11 +390,12 @@ window.sdCreateCareer=function(){
     "careerRole"
   ).value;
 
-  const schoolId=Number(
-    document.getElementById(
-      "careerSchool"
-    ).value
-  );
+  const schoolName = document.getElementById('careerSchool').value;
+  const custom = schoolName === 'create-school' ? {
+    name: document.getElementById('custom-school-name').value.trim(),
+    mascot: document.getElementById('custom-school-mascot').value.trim(),
+    homeState: document.getElementById('custom-school-state').value
+  } : null;
 
   const scheme=document.getElementById(
     "careerScheme"
@@ -419,21 +414,15 @@ window.sdCreateCareer=function(){
     );
   }
 
-  const selected=S.teams.find(
-    t=>t.id===schoolId
-  );
-
-  if(!selected){
-    return alert("Choose a school.");
+  const programs = startingPrograms();
+  const selected = programs.find(school => school.name === (custom ? CUSTOM_FCS_SLOT : schoolName));
+  if (!selected || mode === 'simulation' && !schoolEligible({ ...selected, prestige: startingPrestige(selected.name, selected.conf) })) {
+    return alert('Choose an eligible starting school.');
   }
-
-  if(
-    mode==="simulation" &&
-    !schoolEligible(selected)
-  ){
-    return alert(
-      "Choose an eligible smaller school."
-    );
+  if (custom && (!custom.name || custom.name.length > 42 || custom.mascot.length > 24 ||
+      !US_STATE_CODES.includes(custom.homeState) ||
+      programs.some(school => school.name.toLowerCase() === custom.name.toLowerCase()))) {
+    return alert('Enter a new school name that is different from an existing program.');
   }
 
   if(
@@ -466,9 +455,11 @@ window.sdCreateCareer=function(){
   S.careerOffers=[];
 
   const u=user();
-  const t=S.teams.find(
-    x=>x.id===schoolId
-  );
+  const t = S.teams.find(school => school.name === selected.name);
+  if (custom) {
+    Object.assign(t, custom);
+    for (const role of ['coach', 'oc', 'dc']) c(t[role]).pipeline = t.homeState;
+  }
 
   resetCareer(u);
 
@@ -570,10 +561,8 @@ simGame=function(g){
    RECRUITING RESPONSIBILITIES
 ----------------------------------- */
 
-function canRecruit(r){
-  return positionAllowed(
-    r.pos,user().role
-  );
+function canRecruit(r, role = user().role){
+  return positionAllowed(r.pos, role);
 }
 
 window.sdCanRecruitProspect = canRecruit;

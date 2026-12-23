@@ -328,6 +328,7 @@ function showFieldMatch(dialog, match, submit) {
     visible('watch', !match.userOffense && !match.userDefense);
     visible('switch', match.userDefense);
     visible('tackle', match.userDefense);
+    setText(button('tackle'), match.canDiveAtQuarterback ? 'Sack QB' : 'Tackle');
     visible('sprint', match.userOffense || match.userDefense);
     const passing = match.userOffense && match.canPass;
     visible('quick-pass', passing);

@@ -35,17 +35,15 @@ function startNewDynasty(){
 function showCreator(){
   if(S.mode!=='arcade')return;
   let el=document.getElementById('modal');
-  el.innerHTML=`<div class="creator"><div class="row"><h2>Arcade Creator</h2><button onclick="document.getElementById('modal').close()">Close</button></div><p>Create a coach or add a custom player to your roster. These are fictional arcade entries.</p><h3>Create a Coach</h3><label>Name<input id="customCoach" maxlength="48" placeholder="Coach name"></label><label>Coaching ability (50–99)<input id="coachAbility" type="number" min="50" max="99" value="85"></label><button onclick="makeCustomCoach()">Replace My Coach Identity</button><hr><h3>Create a Player</h3><label>Name<input id="customPlayer" maxlength="48" placeholder="Player name"></label><label>Position<select id="customPosition">${[...new Set(positions)].map(p=>`<option>${p}</option>`).join('')}</select></label><label>Overall (40–99)<input id="customOvr" type="number" min="40" max="99" value="90"></label><label>Year (1–4)<input id="customYear" type="number" min="1" max="4" value="1"></label><button onclick="makeCustomPlayer()">Add Custom Player</button></div>`;
+  el.innerHTML=`<div class="creator"><div class="row"><h2>Arcade Creator</h2><button onclick="document.getElementById('modal').close()">Close</button></div><p>Create a coach or add a custom player to your roster. These are fictional arcade entries.</p><h3>Create a Coach</h3><label>Name<input id="customCoach" maxlength="48" placeholder="Coach name"></label><p>${coachingOverall(user())} Overall · Based on your coaching skills</p><button onclick="makeCustomCoach()">Replace My Coach Identity</button><hr><h3>Create a Player</h3><label>Name<input id="customPlayer" maxlength="48" placeholder="Player name"></label><label>Position<select id="customPosition">${[...new Set(positions)].map(p=>`<option>${p}</option>`).join('')}</select></label><label>Overall (40–99)<input id="customOvr" type="number" min="40" max="99" value="90"></label><label>Year (1–4)<input id="customYear" type="number" min="1" max="4" value="1"></label><button onclick="makeCustomPlayer()">Add Custom Player</button></div>`;
   el.showModal();
 }
 
 function makeCustomCoach(){
   let name=document.getElementById('customCoach').value.trim();
-  let rating=Number(document.getElementById('coachAbility').value);
-  if(!name||!Number.isInteger(rating)||rating<50||rating>99)return alert('Enter a name and ability between 50 and 99.');
+  if(!name)return alert('Enter a coach name.');
   let u=user();
   u.name=name;
-  u.skill=rating;
   u.custom=true;
   u.realName=false;
   u.source='Arcade created coach';

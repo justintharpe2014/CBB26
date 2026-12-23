@@ -279,6 +279,7 @@
     const fixtures = active ? state.fixtures : [];
     const conferences = fixtures.filter(game => game.phase === 'conference');
     const bowls = fixtures.filter(game => game.phase === 'Bowl');
+    const fcsTitle = fixtures.find(game => game.phase === 'FCS Championship');
     const results = new Map(S.postseason.filter(game => game.year === S.year)
       .map(game => [game.id, game]));
     const next = active && upcomingPostseasonGame(school.id);
@@ -312,6 +313,8 @@
             ${conferences.map(game => fixtureMarkup(game, results.get(game.id), game.slot)).join('')}
           </details>
         ` : ''}
+        ${fcsTitle ? `<details class="card"><summary>FCS Championship</summary>
+          ${fixtureMarkup(fcsTitle, results.get(fcsTitle.id), 'Week ' + fcsTitle.week)}</details>` : ''}
         ${state.field.length ? bracketMarkup(state, results) : ''}
         ${bowls.length ? bowlMarkup(bowls, results) : ''}
       ` : ''}

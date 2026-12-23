@@ -1,5 +1,6 @@
 /* The snap engine uses yards as its coordinate system, with the offense moving upfield. */
 const FIELD_WIDTH = 53.33;
+const FIELD_DIVE_DISTANCE = 3.8;
 const FIELD_TARGETS = ['A', 'B', 'X', 'Y'];
 const FIELD_QUARTER = { min: 60, max: 300, step: 15, default: 105 };
 const FIELD_ROUTES = [[11, 12], [28, 0], [8, 11], [6, -15]];
@@ -54,6 +55,10 @@ class FieldMatch {
   get canPass() {
     return this.stage === 'live' && this.call === 'pass' && this.carrier === this.offense[0] &&
       this.carrier.y < this.spot && !this.throwing && !this.scrambled;
+  }
+  get canDiveAtQuarterback() {
+    return this.userDefense && this.canPass && this.tackleCooldown === 0 &&
+      fieldDistance(this.controlled, this.carrier) <= FIELD_DIVE_DISTANCE;
   }
   get dropDepth() { return this.spot - 7; }
   get overtimeTry() { return this.quarter > 4 && this.overtimeDrives >= 4; }
@@ -111,8 +116,8 @@ class FieldMatch {
     ], offense, 'offense');
     this.receivers = [this.offense[2], this.offense[3], this.offense[4], this.offense[10]];
     this.defense = players([
-      ['DE', 18, 1], ['DT', 24, 1], ['DT', 30, 1], ['DE', 36, 1], ['LB', 17, linebackerDepth, 'OLB'],
-      ['LB', 27, linebackerDepth - 1, 'MLB'], ['LB', 36, linebackerDepth, 'OLB'], ['CB', 7, 4], ['CB', 46, 4],
+      ['DE', 18, 1], ['DT', 24, 1], ['DT', 30, 1], ['DE', 36, 1], ['OLB', 17, linebackerDepth],
+      ['MLB', 27, linebackerDepth - 1], ['OLB', 36, linebackerDepth], ['CB', 7, 4], ['CB', 46, 4],
       ['S', 19, 15, 'FS'], ['S', 38, 14, 'SS']
     ], defense, 'defense');
     for (const [side, unit, active] of [[this.possession, 'offense', this.offense], [1 - this.possession, 'defense', this.defense]]) {
@@ -124,6 +129,7 @@ class FieldMatch {
     this.carrier = this.offense[0];
     this.stage = 'ready';
     this.selected = 5;
+    this.manualDefender = null;
     this.throwing = null;
     this.caught = false;
     this.catchSettle = 0;
@@ -290,6 +296,7 @@ class FieldMatch {
     const closest = this.defense.filter(p => p.index !== this.selected)
       .reduce((best, p) => fieldDistance(p, target) < fieldDistance(best, target) ? p : best);
     this.selected = closest.index;
+    this.manualDefender = null;
   }
 
   tackle() {
@@ -298,12 +305,11 @@ class FieldMatch {
     this.tackleCooldown = .85;
   }
 
-  recordBallCarrier(yards, touchdown, tackler) {
+  recordBallCarrier(yards, touchdown, tackler, sack = false) {
     if (this.twoPointTry) return;
     const box = this.box[this.possession];
     const offense = this.lines[this.possession];
     const defense = this.lines[1 - this.possession];
-    const sack = this.call === 'pass' && !this.caught && yards < 0 && !!tackler;
     addPlayerGameStats(defense, tackler?.player, { tackles: 1, tfl: Number(yards < 0), sacks: Number(sack) });
     if (this.caught) {
       box.completions++;
@@ -394,20 +400,6 @@ class FieldMatch {
     const carrier = this.carrier;
     if (this.canPass) {
       this.move(carrier, 27, this.spot - 6.3, carrier.speed * .8, dt);
-      const pressure = this.elapsed > .9 && this.spaceFromDefenders(carrier) < 2.65;
-      if (this.elapsed < this.nextReadAt && !pressure) return;
-      this.nextReadAt = this.elapsed + .19;
-      const receiver = this.bestReceiver();
-      const room = this.spaceFromDefenders(receiver);
-      if (room > 2.15 || ((pressure || this.elapsed >= 2.3) && room >= 1.25)) {
-        this.pass(this.receivers.indexOf(receiver));
-      } else if (this.elapsed > 3.15) {
-        if (!this.twoPointTry) {
-          this.box[this.possession].passAtt++;
-          addPlayerGameStats(this.lines[this.possession], carrier.player, { passAtt: 1 });
-        }
-        this.endPlay('Thrown away under coverage', null, this.spot, 2);
-      }
       return;
     }
 
@@ -421,6 +413,23 @@ class FieldMatch {
     }
     const speed = this.accelerate(carrier, carrier.speed * (this.catchSettle ? .76 : 1), dt);
     this.move(carrier, fieldClamp(x, 2, FIELD_WIDTH - 2), carrier.y + 9, speed, dt);
+  }
+
+  readCpuPass() {
+    if (this.userOffense || !this.canPass || this.elapsed < this.nextReadAt) return;
+    const pressure = this.spaceFromDefenders(this.carrier) < 2.65;
+    this.nextReadAt = this.elapsed + .19;
+    const receiver = this.bestReceiver();
+    const room = this.spaceFromDefenders(receiver);
+    if (room > 2.15 || ((pressure || this.elapsed >= 2.3) && room >= 1.25)) {
+      this.pass(this.receivers.indexOf(receiver));
+    } else if (this.elapsed > 3.15) {
+      if (!this.twoPointTry) {
+        this.box[this.possession].passAtt++;
+        addPlayerGameStats(this.lines[this.possession], this.carrier.player, { passAtt: 1 });
+      }
+      this.endPlay('Thrown away under coverage', null, this.spot, 2);
+    }
   }
 
   moveCoverage(defender, dt) {
@@ -514,11 +523,23 @@ class FieldMatch {
 
   tackleCarrier(preferred) {
     const runner = this.carrier;
-    const tackler = this.defense.find(defender => {
+    let tackler;
+    let closest = Infinity;
+    for (const defender of this.defense) {
+      if (defender.recoverAt > this.elapsed) continue;
+      const pressingTackle = defender === preferred && this.tackleTime > 0;
       const reach = fieldClamp(1.35 + (fieldRating(defender, 'Tackling') - 68) * .014, .93, 1.83);
-      return (defender.recoverAt ?? 0) <= this.elapsed &&
-        fieldDistance(defender, runner) < reach + (defender === preferred && this.tackleTime ? 1.25 : 0);
-    });
+      const distance = fieldDistance(defender, runner);
+      if (distance >= reach + (pressingTackle ? 1.25 : 0)) continue;
+      if (pressingTackle) {
+        tackler = defender;
+        break;
+      }
+      if (distance < closest) {
+        closest = distance;
+        tackler = defender;
+      }
+    }
     if (!tackler || !runner.player) return tackler;
     const skill = Math.max(fieldRating(runner, 'Power'), fieldRating(runner, 'Elusiveness'));
     const balance = (skill + fieldRating(runner, 'Carrying')) / 2;
@@ -539,8 +560,16 @@ class FieldMatch {
     this.catchSettle = Math.max(0, this.catchSettle - dt);
 
     const controlled = this.controlled;
-    const steeringDefender = this.userDefense && !!(input.x || input.y || this.tackleTime);
-    if (controlled && (steeringDefender || (this.userOffense && !this.throwing))) {
+    if (this.userDefense && (input.x || input.y || this.tackleTime)) this.manualDefender = controlled;
+    if (this.userDefense && this.tackleTime && !input.x && !input.y && !this.throwing) {
+      const distance = fieldDistance(controlled, this.carrier);
+      // A short dive lets a thumb leave the stick to press Tackle.
+      if (distance > 0 && distance <= FIELD_DIVE_DISTANCE) {
+        input = { ...input, x: (this.carrier.x - controlled.x) / distance, y: (this.carrier.y - controlled.y) / distance };
+      }
+    }
+    const steeringDefender = this.userDefense && controlled === this.manualDefender;
+    if (steeringDefender || this.userOffense && !this.throwing) {
       this.moveControlled(controlled, input, dt);
     }
 
@@ -551,10 +580,7 @@ class FieldMatch {
       this.moveReceiver(p, route, dt);
     }
 
-    if (!this.userOffense) {
-      this.moveCpuOffense(dt);
-      if (this.stage !== 'live') return;
-    }
+    if (!this.userOffense) this.moveCpuOffense(dt);
 
     const blockers = this.offense.slice(5, passingPlay ? 10 : undefined);
     for (const blocker of blockers) {
@@ -604,7 +630,8 @@ class FieldMatch {
     }
 
     const ball = this.carrier;
-    const tackler = ball.y < 100 && this.elapsed > .47 && this.tackleCarrier(controlled);
+    const tackler = ball.y < 100 && (this.canPass || this.elapsed > .47) && this.tackleCarrier(controlled);
+    const sack = !!tackler && this.canPass;
     if (ball.y >= 100) {
       this.scoreTouchdown();
     } else if (ball.y <= 0 && (tackler || ball.x <= 0 || ball.x >= FIELD_WIDTH)) {
@@ -612,16 +639,19 @@ class FieldMatch {
         this.score[1 - this.possession] += 2;
         this.box[1 - this.possession].safeties++;
       }
-      this.recordBallCarrier(-this.spot, 0, tackler);
+      this.recordBallCarrier(-this.spot, 0, tackler, sack);
       this.endPlay('Safety', 35);
     } else if (tackler || ball.x <= 0 || ball.x >= FIELD_WIDTH || this.elapsed > 13) {
       const spot = fieldClamp(Math.round(ball.y), 1, 99);
       const gain = spot - this.spot;
-      const sack = this.call === 'pass' && ball === this.offense[0] && gain < 0 && tackler;
       const outOfBounds = ball.x <= 0 || ball.x >= FIELD_WIDTH;
-      const summary = sack ? 'Sack' : outOfBounds ? 'Out of bounds' : 'Play dead';
-      this.recordBallCarrier(gain, 0, tackler);
+      const summary = sack ? 'Sack' + (tackler.player?.name ? ' by ' + tackler.player.name : '')
+        : outOfBounds ? 'Out of bounds' : 'Play dead';
+      this.recordBallCarrier(gain, 0, tackler, sack);
       this.endPlay(summary + ' · ' + (gain > 0 ? '+' : '') + gain + ' yd', null, spot, outOfBounds ? 2 : 6);
+    } else {
+      // Resolve contact first. Once the QB actually releases, the pass is live.
+      this.readCpuPass();
     }
   }
 

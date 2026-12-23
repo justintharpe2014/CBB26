@@ -117,6 +117,38 @@ const checks = vm.runInContext(`
     return !match.tackleCarrier(null) && tackler.recoverAt > 0;
   }
 
+  function blitz(released = false) {
+    const match = fixture({ MLB: { Speed: 83, Acceleration: 86, Tackling: 82 } },
+      { QB: { Awareness: 77, Power: 65, Carrying: 68 } });
+    match.possession = 1;
+    match.setup();
+    match.cpuPlayCall = () => 'pass';
+    match.start('defend');
+    const linebacker = match.controlled;
+    let frames = 0;
+    while (match.stage === 'live' && !match.throwing && !match.canDiveAtQuarterback && frames++ < 120) {
+      match.tick(.02, { x: 0, y: -1, sprint: true });
+    }
+    if (!match.canDiveAtQuarterback || linebacker.pos !== 'MLB') return false;
+    if (released) {
+      match.pass(0);
+      const flight = match.throwing;
+      match.tackle();
+      match.tick(.02, neutral);
+      return flight === match.throwing && flight.elapsed > 0 && match.box[1].sacks === 0 &&
+        match.box[1].passAtt === 1 && !match.lines[0].get(linebacker.player).sacks;
+    }
+    // The QB reaches a scheduled read while the MLB dives from the stick release.
+    match.nextReadAt = match.elapsed + .12;
+    match.tackle();
+    for (let i = 0; i < 20 && match.stage === 'live'; i++) match.tick(.02, neutral);
+    const line = match.lines[0].get(linebacker.player);
+    return match.stage === 'ready' && match.down === 2 && match.spot < 25 &&
+      match.message.includes('Sack by ' + linebacker.player.name) &&
+      line.sacks === 1 && line.tackles === 1 && line.tfl === 1 &&
+      match.box[1].sacks === 1 && match.box[1].passAtt === 0 && match.box[1].rushAtt === 0;
+  }
+
   function pointAfter(choice, success, random) {
     const match = fixture({}, {}, random);
     match.start('run');
@@ -145,6 +177,7 @@ const checks = vm.runInContext(`
     weakArm: quarterback({ 'Throw power': 48, 'Deep accuracy': 52, 'Short accuracy': 75 }),
     strongBlock: lineRush(95, 73), weakBlock: lineRush(45, 73), eliteRush: lineRush(75, 95),
     weakRush: lineRush(75, 45), tightCoverage: manCoverage(97), looseCoverage: manCoverage(50),
+    userSack: blitz(), livePass: blitz(true),
     strongBackBreaks: breakTackle(98), weakBackBreaks: breakTackle(52),
     kickMade: pointAfter('extra', true, .5), kickMissed: pointAfter('extra', false, .999),
     tryMade: pointAfter('two', true, .5), tryFailed: pointAfter('two', false, .5)
@@ -162,8 +195,10 @@ assert.ok(checks.bigArm.miss < checks.weakArm.miss);
 assert.ok(checks.strongBlock < checks.weakBlock && checks.eliteRush > checks.weakRush);
 assert.ok(checks.tightCoverage < checks.looseCoverage);
 assert.ok(checks.strongBackBreaks && !checks.weakBackBreaks);
+assert.equal(checks.userSack, true);
+assert.equal(checks.livePass, true);
 assert.deepEqual(Array.from(checks.kickMade), [true, 7, 1, 1, 1, 0, 0, true, true]);
 assert.deepEqual(Array.from(checks.kickMissed), [true, 6, 1, 1, 1, 0, 0, true, true]);
 assert.deepEqual(Array.from(checks.tryMade), [true, 8, 1, 1, 0, 1, 1, true, true]);
 assert.deepEqual(Array.from(checks.tryFailed), [true, 6, 1, 1, 0, 1, 0, true, true]);
-console.log('Passed all 22 starter ratings, speed and route separation, quarterback arm and accuracy, blocking and rush, coverage, tackle breaks, and both point-after options.');
+console.log('Passed all 22 starter ratings, speed and route separation, quarterback arm and accuracy, blocking and rush, coverage, tackle breaks, manual MLB sacks, live passes and both point-after options.');

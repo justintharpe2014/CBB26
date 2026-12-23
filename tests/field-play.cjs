@@ -263,9 +263,35 @@ async function run() {
       shared: backup.files[0].endsWith('/' + backup.filename)
     }));
     assert.deepEqual(backup, { week: fixture.week + 1, directory: 'CACHE', shared: true });
+    await page.evaluate(() => {
+      const school = { offense: 72, defense: 74, lineup: playerStatLineup(team()) };
+      const opponent = { offense: 74, defense: 72 };
+      const match = new FieldMatch([school, opponent], 'DC', () => .7);
+      match.possession = 1;
+      match.setup();
+      match.cpuPlayCall = () => 'pass';
+      match.start('defend');
+      match.nextReadAt = 6;
+      match.carrier.y = match.spot - 6.3;
+      const linebacker = match.controlled;
+      match.manualDefender = linebacker;
+      linebacker.y = match.carrier.y + 2.4;
+      for (const defender of match.defense) {
+        if (defender !== linebacker) defender.x = 5;
+      }
+      window.sackFixture = { match, linebacker };
+      showFieldMatch(document.getElementById('modal'), match, () => {});
+    });
+    await modal.getByRole('button', { name: 'Sack QB', exact: true }).tap();
+    await modal.getByText(/Sack by .* · -6 yd/).waitFor();
+    assert.equal(await page.evaluate(() => {
+      const { match, linebacker } = sackFixture;
+      return match.lines[0].get(linebacker.player).sacks;
+    }), 1);
+
     assert.deepEqual(outbound, []);
     assert.deepEqual(errors, []);
-    console.log('Passed on-field controls, quarter length and rollover, independent sim scoring, play rules, season save and reload, and native backup bridge.');
+    console.log('Passed on-field controls, mobile sack button, quarter length and rollover, independent sim scoring, play rules, season save and reload, and native backup bridge.');
   } finally {
     await browser.close();
     server.close();

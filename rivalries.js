@@ -128,7 +128,10 @@ Utah State|Wyoming|Bridger's Battle
 Oregon State|Washington State|Oregon State–Washington State
 FIU|FAU|Shula Bowl
 Middle Tennessee|Western Kentucky|100 Miles of Hate
-Liberty|New Mexico State|Liberty–NMSU`.split('\n').map(line=>line.split('|'));
+Liberty|New Mexico State|Liberty–NMSU
+Montana|Montana State|Brawl of the Wild
+South Dakota|South Dakota State|South Dakota Showdown
+North Dakota|South Dakota|Dakota Rivalry`.split('\n').map(line=>line.split('|'));
 
 const RIVALRIES=new Map(
   RIVALRY_PAIRS.map(([a,b,name])=>[
@@ -151,7 +154,7 @@ function shuffle(a){
 
 function schedule(s){
   s.games=[];
-  const all=s.teams;
+  const all=s.teams.filter(t=>!isFcsSchool(t));
   const played=new Set();
 
   for(let w=1;w<=12;w++){
@@ -179,7 +182,7 @@ function schedule(s){
       }
     }
 
-    const pool=shuffle([...pending].map(i=>all[i]));
+    const pool=shuffle([...pending].map(i=>s.teams[i]));
 
     while(pool.length>1){
       const a=pool.pop();
@@ -249,7 +252,7 @@ function schedule(s){
     a:x.a,
     b:x.b,
     played:false,
-    conference:all[x.a].conf===all[x.b].conf,
+    conference:s.teams[x.a].conf===s.teams[x.b].conf,
     phase:'regular',
     rivalry:x.name
   }));
@@ -271,4 +274,5 @@ function schedule(s){
 
   s.games=s.games.filter(g=>g.week!==last).concat(finalGames);
   s.rivalryWeekCount=chosen.length;
+  addFcsSchedule(s);
 }
